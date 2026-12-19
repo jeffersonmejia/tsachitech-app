@@ -38,6 +38,7 @@ import {
   getShowcaseChapterAt,
 } from './data/autoShowcaseScript';
 import type { ContainmentStage } from './sim/poveContainmentBuilder';
+import { SuenoBolivarScene } from './components/SuenoBolivarScene';
 import {
   STRUCTURAL_TEST_SPECS,
   ZARACAY_SOCAVONES,
@@ -51,6 +52,9 @@ type WeatherDayWithInamhi = WeatherDayForecast & {
 };
 
 export default function App() {
+  const [activeView, setActiveView] = useState<'zaracay' | 'sueno_bolivar'>(() =>
+    typeof window !== 'undefined' && window.location.hash === '#sueno-bolivar' ? 'sueno_bolivar' : 'zaracay',
+  );
   const [terrain, setTerrain] = useState(() => buildSantoDomingoTerrain());
   const [elevationStatus, setElevationStatus] = useState<'loading' | 'copernicus' | 'offline'>(
     'loading',
@@ -862,6 +866,11 @@ export default function App() {
     setFocusSocavonTrigger((n) => n + 1);
   };
 
+  // Keep conditional rendering below every hook so switching scenes never changes hook order.
+  if (activeView === 'sueno_bolivar') {
+    return <SuenoBolivarScene onBack={() => setActiveView('zaracay')} />;
+  }
+
   return (
     <main
       id="simulador"
@@ -874,6 +883,12 @@ export default function App() {
       data-sound-enabled={soundEnabled ? 'true' : 'false'}
       className="relative w-screen h-screen overflow-hidden bg-slate-900 select-none"
     >
+      <button
+        onClick={() => setActiveView('sueno_bolivar')}
+        className="absolute right-4 top-4 z-20 rounded-full border border-white/20 bg-[#102722]/85 px-4 py-2.5 text-xs font-bold text-white shadow-lg backdrop-blur transition hover:bg-[#24584d] sm:right-6 sm:top-5"
+      >
+        Sueño de Bolívar 3D
+      </button>
       {mapsQuotaExceeded && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
           <span>

@@ -29,11 +29,29 @@ console.error = (...args: unknown[]) => {
 function isStandalonePwaRoute(): boolean {
   if (typeof window === 'undefined') return false;
   const pathname = window.location.pathname.toLowerCase();
-  if (pathname === '/pwa' || pathname.startsWith('/pwa/')) return true;
+  if (
+    pathname === '/pwa' ||
+    pathname.startsWith('/pwa/') ||
+    pathname === '/apk' ||
+    pathname.startsWith('/apk/') ||
+    pathname === '/app' ||
+    pathname.startsWith('/app/') ||
+    pathname === '/mobile' ||
+    pathname.startsWith('/mobile/') ||
+    pathname === '/telefono' ||
+    pathname.startsWith('/telefono/') ||
+    pathname === '/descargar'
+  ) {
+    return true;
+  }
   const params = new URLSearchParams(window.location.search);
   const appParam = (params.get('app') || '').toLowerCase();
-  if (appParam === 'pwa' || appParam === 'android' || appParam === 'mobile') return true;
-  if (window.location.hash.toLowerCase().includes('pwa')) return true;
+  if (appParam === 'pwa' || appParam === 'apk' || appParam === 'android' || appParam === 'mobile') {
+    return true;
+  }
+  if (window.location.hash.toLowerCase().includes('pwa') || window.location.hash.toLowerCase().includes('apk')) {
+    return true;
+  }
   const isStandalone =
     window.matchMedia?.('(display-mode: standalone)').matches ||
     (window.navigator as Navigator & { standalone?: boolean }).standalone === true;

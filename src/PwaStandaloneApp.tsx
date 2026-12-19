@@ -33,7 +33,22 @@ export default function PwaStandaloneApp() {
   const [weatherSource, setWeatherSource] = useState<'live' | 'cache'>('cache');
   const [weatherUpdatedAt, setWeatherUpdatedAt] = useState<string | null>(null);
   const [isRefreshingWeather, setIsRefreshingWeather] = useState(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('zaracay_pwa_dark_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [conditions, setConditions] = useState(SCENARIO_PRESETS.normal.conditions);
+
+  useEffect(() => {
+    document.body.style.backgroundColor = darkMode ? '#070E13' : '#F2F2F7';
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', darkMode ? '#111B21' : '#059669');
+    }
+  }, [darkMode]);
 
   const fetchLiveWeather = useCallback(async () => {
     setIsRefreshingWeather(true);
@@ -80,8 +95,16 @@ export default function PwaStandaloneApp() {
   const hydrology = useMemo(() => computeHydrologySummary(conditions), [conditions]);
 
   return (
-    <div className="fixed inset-0 w-screen h-[100dvh] bg-[#F2F2F7] flex items-center justify-center overflow-hidden">
-      <div className="w-full h-full sm:max-w-[430px] sm:h-[96dvh] sm:max-h-[860px] sm:rounded-[34px] sm:shadow-2xl sm:overflow-hidden sm:border sm:border-black/10 relative">
+    <div
+      className={`fixed inset-0 w-screen h-[100dvh] flex items-center justify-center overflow-hidden transition-colors duration-200 ${
+        darkMode ? 'bg-[#070E13]' : 'bg-[#F2F2F7]'
+      }`}
+    >
+      <div
+        className={`w-full h-full sm:max-w-[430px] sm:h-[96dvh] sm:max-h-[860px] sm:rounded-[34px] sm:shadow-2xl sm:overflow-hidden sm:border relative transition-colors duration-200 ${
+          darkMode ? 'sm:border-white/10' : 'sm:border-black/10'
+        }`}
+      >
         <AndroidApkMaterial3Modal
           open={true}
           fullscreenMobile={true}
@@ -92,6 +115,7 @@ export default function PwaStandaloneApp() {
           weatherUpdatedAt={weatherUpdatedAt}
           isRefreshingWeather={isRefreshingWeather}
           onRefreshWeather={fetchLiveWeather}
+          onDarkModeChange={setDarkMode}
           hydrology={hydrology}
         />
       </div>

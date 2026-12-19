@@ -145,6 +145,7 @@ interface AndroidApkMaterial3ModalProps {
   weatherUpdatedAt?: string | null;
   isRefreshingWeather?: boolean;
   onRefreshWeather?: () => void;
+  onDarkModeChange?: (dark: boolean) => void;
   hydrology: ReturnType<typeof computeHydrologySummary>;
   demoTab?: PwaTab | null;
   demoSeverity?: MobileAlertSeverity | null;
@@ -164,6 +165,7 @@ export function AndroidApkMaterial3Modal({
   weatherUpdatedAt = null,
   isRefreshingWeather = false,
   onRefreshWeather,
+  onDarkModeChange,
   hydrology,
   demoTab = null,
   demoSeverity = null,
@@ -171,9 +173,24 @@ export function AndroidApkMaterial3Modal({
   repairedSocavonIds = NO_REPAIRS,
 }: AndroidApkMaterial3ModalProps) {
   const [tab, setTab] = useState<PwaTab>('inicio');
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('zaracay_pwa_dark_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [activePoint, setActivePoint] = useState<VirtualZaracayPoint>(VIRTUAL_ZARACAY_POINTS[0]);
   const [severityOverride, setSeverityOverride] = useState<MobileAlertSeverity | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('zaracay_pwa_dark_v1', String(dark));
+    } catch {
+      // ignore
+    }
+    onDarkModeChange?.(dark);
+  }, [dark, onDarkModeChange]);
 
   // Sync live phone tab & alert level when driven by the 5-minute automatic showcase
   useEffect(() => {

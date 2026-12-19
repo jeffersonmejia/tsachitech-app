@@ -82,7 +82,7 @@ fun RegistrationScreen(
                         Text("Sector detectado", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(uiState.activeLocation.name, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Refugio: ${route.shelter.name} (${route.walkMinutes} min a pie)",
+                            route.shelter?.let { "Refugio: ${it.name} (${route.walkMinutes} min a pie)" } ?: "Sin ruta candidata",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -156,7 +156,7 @@ fun RegistrationScreen(
                             color = SafeGreenOnContainer,
                         )
                         Text(
-                            "Refugio guardado: ${savedProfile?.assignedShelterName ?: route.shelter.name}",
+                            "Refugio calculado: ${route.shelter?.name ?: "Sin ruta candidata"}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = SafeGreenOnContainer,
                         )

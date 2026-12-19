@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { releaseCanvasAfterGpuUpload } from './webglMemory';
 import type { SocavonRecord } from '../data/socavonesAndMaterials';
+import { getSocavonSafetyRadiusM, METERS_PER_DEGREE } from './socavonRouting';
 
 export interface Socavon3DHandle {
   group: THREE.Group;
@@ -460,6 +461,7 @@ export function buildRealisticSocavonesLayer(
     anchor: { x: number; y: number; z: number };
     activeGroup: THREE.Group;
     repairedGroup: THREE.Group;
+    exclusionRing: THREE.LineLoop;
   }
 
   const nodes: NodeEntry[] = [];
@@ -576,11 +578,26 @@ export function buildRealisticSocavonesLayer(
     holder.add(activeGroup, repairedGroup);
     group.add(holder);
 
+    const radiusM = getSocavonSafetyRadiusM(soc);
+    const ringPoints = Array.from({ length: 64 }, (_, i) => {
+      const angle = i / 64 * Math.PI * 2;
+      const lat = soc.lat + Math.sin(angle) * radiusM / METERS_PER_DEGREE;
+      const lon = soc.lon + Math.cos(angle) * radiusM / (METERS_PER_DEGREE * Math.cos(soc.lat * Math.PI / 180));
+      const edge = projectLatLon(lat, lon);
+      return new THREE.Vector3(edge.x, sampleSurfaceY(edge.x, edge.z) + 0.07, edge.z);
+    });
+    const exclusionRing = new THREE.LineLoop(
+      trackGeo(new THREE.BufferGeometry().setFromPoints(ringPoints)),
+      trackMat(new THREE.LineBasicMaterial({ color: soc.severity === 'critico' ? 0xff4444 : 0xffb020 })),
+    );
+    group.add(exclusionRing);
+
     nodes.push({
       id: soc.id,
       anchor: { x: p.x, y: surfY + 0.015, z: p.z },
       activeGroup,
       repairedGroup,
+      exclusionRing,
     });
   });
 
@@ -593,6 +610,7 @@ export function buildRealisticSocavonesLayer(
       const isRep = repairedSet.has(n.id);
       n.activeGroup.visible = !isRep;
       n.repairedGroup.visible = isRep;
+      n.exclusionRing.visible = !isRep;
     }
   };
 

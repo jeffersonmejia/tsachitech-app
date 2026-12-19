@@ -37,6 +37,8 @@ import {
   runBathtubFloodFill,
 } from './hydrology';
 import { findSafeEvacuationRoute } from './routing';
+import { canTraverseSocavonSegment, getActiveSocavonExclusions, isInsideSocavonExclusion, METERS_PER_DEGREE } from './socavonRouting';
+import { computeMobileSafeRoute, MOBILE_ALERT_LEVELS, VIRTUAL_ZARACAY_POINTS, type MobileAlertSeverity } from '../data/mobileAlertData';
 import {
   computeMitigatedRiverRiseM,
   isSantoDomingoBusOperatingHour,
@@ -130,6 +132,63 @@ test('Safe evacuation routing stays on same bank and NEVER sends the user into R
   // Destination shelter must be completely dry
   const endPoint = route.path[route.path.length - 1];
   assert.ok(endPoint.depthM < 0.12, `Expected dry shelter destination, got ${endPoint.depthM}`);
+});
+
+test('Sinkhole exclusions block crossing segments and allow only outward escape from an affected origin', () => {
+  const zone = getActiveSocavonExclusions()[0];
+  const west = { lat: zone.lat, lon: zone.lon - 80 / METERS_PER_DEGREE };
+  const east = { lat: zone.lat, lon: zone.lon + 80 / METERS_PER_DEGREE };
+  const inside = { lat: zone.lat, lon: zone.lon + 10 / METERS_PER_DEGREE };
+  assert.equal(isInsideSocavonExclusion(west, zone), false);
+  assert.equal(isInsideSocavonExclusion(east, zone), false);
+  assert.equal(canTraverseSocavonSegment(west, east, [zone]), false);
+  assert.equal(canTraverseSocavonSegment(inside, west, [zone]), false);
+  assert.equal(canTraverseSocavonSegment(inside, east, [zone]), true);
+  assert.equal(canTraverseSocavonSegment(east, inside, [zone]), false);
+  assert.equal(getActiveSocavonExclusions([zone.id]).some((entry) => entry.id === zone.id), false);
+  const zones = getActiveSocavonExclusions();
+  assert.ok(zones.filter((z) => z.severity === 'critico').every((z) => z.radiusM > 40));
+});
+
+test('3D and mobile recalculate detours when a sinkhole is repaired and reject blocked destinations', () => {
+  const terrain = buildSantoDomingoTerrain();
+  const flood = runBathtubFloodFill(terrain, 0.78);
+  const zones = getActiveSocavonExclusions();
+  const repaired = ['socavon_29_de_mayo'];
+  const activeRoute = findSafeEvacuationRoute(terrain, flood, 17, 10, SHELTERS);
+  const repairedRoute = findSafeEvacuationRoute(terrain, flood, 17, 10, SHELTERS, repaired);
+  assert.ok(activeRoute.targetShelter && repairedRoute.targetShelter);
+  assert.ok(activeRoute.distanceM > repairedRoute.distanceM);
+  const mobilePoint = { ...VIRTUAL_ZARACAY_POINTS[0], lat: activeRoute.path[0].lat, lon: activeRoute.path[0].lon };
+  const mobileActive = computeMobileSafeRoute(mobilePoint, 'VERDE');
+  const mobileRepaired = computeMobileSafeRoute(mobilePoint, 'VERDE', repaired);
+  assert.ok(mobileActive.shelter && mobileRepaired.shelter);
+  assert.ok(mobileActive.distanceM > mobileRepaired.distanceM);
+  for (let i = 1; i < activeRoute.path.length; i++) {
+    assert.ok(canTraverseSocavonSegment(activeRoute.path[i - 1], activeRoute.path[i], zones));
+  }
+  const zone = zones.find((z) => z.id === repaired[0])!;
+  const blockedShelter = { ...SHELTERS[0], lat: zone.lat, lon: zone.lon };
+  const blocked = findSafeEvacuationRoute(terrain, flood, 17, 10, [blockedShelter]);
+  assert.equal(blocked.targetShelter, null);
+  assert.deepEqual(blocked.path, []);
+
+  for (const point of VIRTUAL_ZARACAY_POINTS) {
+    for (const severity of Object.keys(MOBILE_ALERT_LEVELS) as MobileAlertSeverity[]) {
+      const route = computeMobileSafeRoute(point, severity);
+      assert.ok(route.shelter, `${point.id} should have a candidate at ${severity}`);
+      assert.deepEqual(route.waypoints[0], [point.lat, point.lon]);
+      assert.deepEqual(route.waypoints.at(-1), [route.shelter.lat, route.shelter.lon]);
+      for (let i = 1; i < route.waypoints.length; i++) {
+        const [lat, lon] = route.waypoints[i - 1];
+        const [nextLat, nextLon] = route.waypoints[i];
+        assert.ok(canTraverseSocavonSegment({ lat, lon }, { lat: nextLat, lon: nextLon }, zones));
+      }
+    }
+  }
+  const outside = computeMobileSafeRoute({ ...VIRTUAL_ZARACAY_POINTS[0], lat: 0 }, 'ROJA');
+  assert.equal(outside.shelter, null);
+  assert.deepEqual(outside.waypoints, []);
 });
 
 test('Urban roof filter excludes grass/canopy false positives and preserves real roofs', () => {

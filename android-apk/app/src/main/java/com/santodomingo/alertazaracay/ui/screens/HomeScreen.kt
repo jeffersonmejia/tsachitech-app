@@ -99,12 +99,12 @@ fun HomeScreen(
                     color = SafeGreen,
                 )
                 Text(
-                    route.shelter.name,
+                    route.shelter?.name ?: "Sin ruta candidata",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "${route.walkMinutes} min a pie (${route.distanceM} m) · Sin cruzar el río",
+                    if (route.shelter != null) "${route.walkMinutes} min a pie (${route.distanceM} m) · Sin cruzar el río" else "Consulta una ruta oficial.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

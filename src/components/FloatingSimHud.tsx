@@ -49,6 +49,7 @@ import {
 } from '../sim/inamhi';
 import { FloodSimulationResult } from '../sim/hydrology';
 import { EvacuationRouteResult } from '../sim/routing';
+import { getSocavonSafetyRadiusM } from '../sim/socavonRouting';
 import { CameraPresetId } from './TerrainViewport3D';
 import { ContainmentStage } from '../sim/poveContainmentBuilder';
 import {
@@ -941,6 +942,7 @@ export function FloatingSimHud({
                                 <div className="text-[10.5px] text-slate-500 truncate pl-3">
                                   {soc.street} · Prof. {soc.depthM} m
                                 </div>
+                                {!isRepaired && <div className="text-[10.5px] text-amber-700 pl-3">Radio simulado: {getSocavonSafetyRadiusM(soc).toFixed(1)} m</div>}
                               </button>
 
                               <button
@@ -1082,10 +1084,10 @@ export function FloatingSimHud({
                       </span>
                       <span
                         className={`text-[10.5px] font-semibold shrink-0 ${
-                          route.isStartFlooded ? 'text-rose-700' : 'text-emerald-700'
+                          route.isStartFlooded || route.startInsideSocavon ? 'text-rose-700' : 'text-emerald-700'
                         }`}
                       >
-                        {route.isStartFlooded ? 'Zona inundada' : 'Zona seca'}
+                        {route.startInsideSocavon ? 'Zona de exclusión' : route.isStartFlooded ? 'Zona inundada' : 'Zona seca'}
                       </span>
                     </div>
 
@@ -1102,10 +1104,12 @@ export function FloatingSimHud({
                     ) : (
                       <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
                         <AlertTriangle className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
-                        <span>Haz clic en cualquier calle del mapa 3D para trazar tu ruta.</span>
+                        <span>No se encontró una ruta candidata que evite los peligros del modelo.</span>
                       </div>
                     )}
                   </div>
+                  <p className="text-[10px] text-slate-500">{activeSocavonesCount} zonas de exclusión por socavones activos (radios simulados).</p>
+                  {route.startInsideSocavon && <p className="text-[11px] text-rose-700">El punto seleccionado está dentro de una zona de exclusión.</p>}
 
                   <div className="flex items-center gap-2">
                     <button

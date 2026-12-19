@@ -1,6 +1,7 @@
 package com.santodomingo.alertazaracay.data
 
 import kotlin.math.*
+import java.util.PriorityQueue
 
 enum class AlertSeverity(
     val code: String,
@@ -15,6 +16,8 @@ enum class AlertSeverity(
 }
 
 data class GeoPoint(val lat: Double, val lon: Double)
+
+data class SocavonExclusion(val id: String, val center: GeoPoint, val radiusM: Double, val critical: Boolean = false)
 
 data class ShelterItem(
     val id: String,
@@ -47,13 +50,15 @@ data class ZaracaySector(
 )
 
 data class RouteComputation(
-    val shelter: ShelterItem,
+    val shelter: ShelterItem?,
     val distanceM: Int,
     val walkMinutes: Int,
     val exitStreet: String,
     val bankSide: String,
     val avoidedBridge: String?,
     val waypoints: List<GeoPoint>,
+    val exclusions: List<SocavonExclusion>,
+    val startInsideSocavon: Boolean,
 )
 
 object ZaracayOfflineData {
@@ -61,6 +66,16 @@ object ZaracayOfflineData {
     const val LAT_MAX = -0.251311
     const val LON_MIN = -79.170227
     const val LON_MAX = -79.160614
+
+    // Simulated radii: half of the crater diameter plus 40/25/15 m by severity.
+    val socavonExclusions = listOf(
+        SocavonExclusion("socavon_puente_toachi", GeoPoint(-0.25578, -79.16505), 42.4, true),
+        SocavonExclusion("socavon_galapagos_ribera", GeoPoint(-0.25586, -79.16652), 42.7, true),
+        SocavonExclusion("socavon_29_de_mayo", GeoPoint(-0.25398, -79.16838), 26.8),
+        SocavonExclusion("socavon_3_de_julio", GeoPoint(-0.25454, -79.16958), 26.6),
+        SocavonExclusion("socavon_calazacon_puente", GeoPoint(-0.25412, -79.16110), 17.0),
+        SocavonExclusion("socavon_valencia_colector", GeoPoint(-0.25662, -79.16552), 26.75),
+    )
 
     val rioPoveWaypoints = listOf(
         GeoPoint(-0.253511, -79.160614),
@@ -231,43 +246,131 @@ object ZaracayOfflineData {
         return (2 * r * atan2(sqrt(a), sqrt(1 - a))).roundToInt()
     }
 
-    fun computeSafeRoute(point: ZaracaySector, severity: AlertSeverity): RouteComputation {
+    private val metersPerDegree = PI * 6371000 / 180
+
+    private fun offset(point: GeoPoint, center: GeoPoint): Pair<Double, Double> = Pair(
+        (point.lon - center.lon) * metersPerDegree * cos(Math.toRadians(center.lat)),
+        (point.lat - center.lat) * metersPerDegree,
+    )
+
+    private fun inside(point: GeoPoint, zone: SocavonExclusion): Boolean {
+        val (x, y) = offset(point, zone.center)
+        return hypot(x, y) <= zone.radiusM
+    }
+
+    private fun clearSegment(from: GeoPoint, to: GeoPoint, zones: List<SocavonExclusion>): Boolean =
+        zones.all { zone ->
+            val (x, y) = offset(from, zone.center)
+            val (endX, endY) = offset(to, zone.center)
+            val dx = endX - x
+            val dy = endY - y
+            val lengthSquared = dx * dx + dy * dy
+            val dot = x * dx + y * dy
+            val radiusSquared = zone.radiusM * zone.radiusM
+            if (x * x + y * y <= radiusSquared) {
+                dot >= 0 && endX * endX + endY * endY > x * x + y * y
+            } else {
+                val t = if (lengthSquared == 0.0) 0.0 else (-dot / lengthSquared).coerceIn(0.0, 1.0)
+                (x + t * dx).pow(2) + (y + t * dy).pow(2) > radiusSquared
+            }
+        }
+
+    fun computeSafeRoute(
+        point: ZaracaySector,
+        severity: AlertSeverity,
+        repairedIds: Set<String> = emptySet(),
+    ): RouteComputation {
+        val origin = GeoPoint(point.lat, point.lon)
         val bankSide = riverBankSide(point.lat, point.lon)
-        val sameBank = shelters.filter { riverBankSide(it.lat, it.lon) == bankSide }
-        val candidates = if (sameBank.isNotEmpty()) sameBank else shelters
-
-        val preferred = candidates.minByOrNull {
-            distanceMeters(point.lat, point.lon, it.lat, it.lon)
-        } ?: candidates.first()
-
-        val dist = max(95, (distanceMeters(point.lat, point.lon, preferred.lat, preferred.lon) * 1.15).roundToInt())
-        val walkMin = max(2, ceil(dist / 72.0).toInt())
-
-        val midLon = (point.lon + preferred.lon) / 2.0
-        val riverAtMid = riverCenterLatAtLon(midLon)
-        val rawMidLat = (point.lat + preferred.lat) / 2.0
-        val safeMargin = 0.00055
-        val midLat = if (bankSide == "sur") {
-            min(rawMidLat - 0.00025, riverAtMid - safeMargin)
-        } else {
-            max(rawMidLat + 0.00025, riverAtMid + safeMargin)
-        }.coerceIn(LAT_MIN + 0.00018, LAT_MAX - 0.00018)
-
+        val zones = socavonExclusions.filter { it.id !in repairedIds }
+        val insideZone = zones.any { inside(origin, it) }
         val avoided = if (severity.ordinal >= AlertSeverity.BRIDGES.ordinal) point.criticalBridge else null
+        val unavailable = RouteComputation(null, 0, 0, "Sin ruta calculada", bankSide, avoided, emptyList(), zones, insideZone)
+        if (!isInsideCorridor(point.lat, point.lon)) return unavailable
 
-        return RouteComputation(
-            shelter = preferred,
-            distanceM = dist,
-            walkMinutes = walkMin,
-            exitStreet = point.primaryExitStreet,
-            bankSide = bankSide,
-            avoidedBridge = avoided,
-            waypoints = listOf(
-                GeoPoint(point.lat, point.lon),
-                GeoPoint(midLat, midLon),
-                GeoPoint(preferred.lat, preferred.lon),
-            ),
-        )
+        val size = 48
+        fun gridIndex(p: GeoPoint): Int {
+            val row = ((LAT_MAX - p.lat) / (LAT_MAX - LAT_MIN) * (size - 1)).roundToInt().coerceIn(0, size - 1)
+            val col = ((p.lon - LON_MIN) / (LON_MAX - LON_MIN) * (size - 1)).roundToInt().coerceIn(0, size - 1)
+            return row * size + col
+        }
+        val start = gridIndex(origin)
+        val points = Array(size * size) { i ->
+            GeoPoint(LAT_MAX - (i / size).toDouble() / (size - 1) * (LAT_MAX - LAT_MIN),
+                LON_MIN + (i % size).toDouble() / (size - 1) * (LON_MAX - LON_MIN))
+        }
+        points[start] = origin
+
+        fun riverClearance(p: GeoPoint): Double {
+            val delta = p.lat - riverCenterLatAtLon(p.lon)
+            return if (bankSide == "norte") delta else -delta
+        }
+        fun staysOnBank(from: GeoPoint, to: GeoPoint): Boolean {
+            // Keep the existing offline river margin. An origin closer to the river
+            // may move outward until that margin has been reached.
+            val startClearance = riverClearance(from)
+            val minimumClearance = min(startClearance, 0.00055)
+            if (riverClearance(to) < minimumClearance) return false
+            return rioPoveWaypoints.all { bend ->
+                if (bend.lon <= min(from.lon, to.lon) || bend.lon >= max(from.lon, to.lon)) true
+                else {
+                    val t = (bend.lon - from.lon) / (to.lon - from.lon)
+                    riverClearance(GeoPoint(from.lat + t * (to.lat - from.lat), bend.lon)) >= minimumClearance
+                }
+            }
+        }
+        val targets = shelters.filter { shelter ->
+            val target = GeoPoint(shelter.lat, shelter.lon)
+            val cell = points[gridIndex(target)]
+            riverBankSide(cell.lat, cell.lon) == bankSide && staysOnBank(cell, target) &&
+                zones.none { inside(target, it) || inside(cell, it) } && clearSegment(cell, target, zones)
+        }.associateBy { gridIndex(GeoPoint(it.lat, it.lon)) }
+        if (targets.isEmpty()) return unavailable
+
+        data class QueueEntry(val index: Int, val cost: Double)
+        val queue = PriorityQueue<QueueEntry>(compareBy { it.cost })
+        val costs = DoubleArray(points.size) { Double.POSITIVE_INFINITY }
+        val parents = IntArray(points.size) { -1 }
+        costs[start] = 0.0
+        queue.add(QueueEntry(start, 0.0))
+        while (queue.isNotEmpty()) {
+            val (current, cost) = queue.remove()
+            if (cost != costs[current]) continue
+            val shelter = targets[current]
+            if (shelter != null) {
+                val path = mutableListOf<GeoPoint>()
+                var trace = current
+                while (trace != -1) {
+                    path.add(points[trace])
+                    trace = parents[trace]
+                }
+                path.reverse()
+                val target = GeoPoint(shelter.lat, shelter.lon)
+                if (path.last() != target) path.add(target)
+                val distance = path.zipWithNext().sumOf { (from, to) -> distanceMeters(from.lat, from.lon, to.lat, to.lon) }
+                return RouteComputation(shelter, distance, max(1, ceil(distance / 72.0).toInt()),
+                    "Recorrido del mapa", bankSide, avoided, path, zones, insideZone)
+            }
+            for (dr in -1..1) for (dc in -1..1) {
+                if (dr == 0 && dc == 0) continue
+                val row = current / size + dr
+                val col = current % size + dc
+                if (row !in 0 until size || col !in 0 until size) continue
+                val next = row * size + col
+                val from = points[current]
+                val to = points[next]
+                if (!staysOnBank(from, to) || !clearSegment(from, to, zones)) continue
+                val riverDistance = abs(to.lat - riverCenterLatAtLon(to.lon)) * metersPerDegree
+                // Prefer higher-margin paths away from the river, especially during severe alerts.
+                val penalty = if (riverDistance < 60) 4.0 + severity.ordinal * 2 else 1.0
+                val nextCost = cost + distanceMeters(from.lat, from.lon, to.lat, to.lon) * penalty
+                if (nextCost >= costs[next]) continue
+                costs[next] = nextCost
+                parents[next] = current
+                queue.add(QueueEntry(next, nextCost))
+            }
+        }
+        return unavailable
     }
 
     fun normalizeGsm7(input: String): String {

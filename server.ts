@@ -545,7 +545,7 @@ async function startServer() {
       lon: resolvedPoint.lon,
       elevationM: sectorPoint.elevationM,
       riskTier: sectorPoint.riskTier,
-      assignedShelterName: routePlan.shelter.name,
+      assignedShelterName: routePlan.shelter?.name ?? 'Sin ruta calculada',
       walkMinutes: routePlan.walkMinutes,
       exitStreet: routePlan.exitStreet,
       registeredAt: new Date().toISOString(),
@@ -615,8 +615,9 @@ async function startServer() {
 
     for (const sub of subscribers) {
       const point = VIRTUAL_ZARACAY_POINTS.find((p) => p.id === sub.sectorId) ?? VIRTUAL_ZARACAY_POINTS[0];
-      const route = computeMobileSafeRoute(point, severity);
-      const baseSms = buildGsm7AlertSms(point, severity, route);
+      const registeredPoint = { ...point, lat: sub.lat, lon: sub.lon };
+      const route = computeMobileSafeRoute(registeredPoint, severity);
+      const baseSms = buildGsm7AlertSms(registeredPoint, severity, route);
       const finalMsg =
         body.customNote && body.customNote.trim().length > 0
           ? normalizeGsm7(`${baseSms} ${body.customNote.trim()}`)

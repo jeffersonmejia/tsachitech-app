@@ -191,7 +191,7 @@ class ZaracayViewModel(application: Application) : AndroidViewModel(application)
                     sectorId = state.activeLocation.id,
                     lat = state.activeLocation.lat,
                     lon = state.activeLocation.lon,
-                    assignedShelterName = route.shelter.name,
+                    assignedShelterName = route.shelter?.name ?: "Sin ruta candidata",
                     offlinePackSavedAt = System.currentTimeMillis(),
                     offlinePackSizeKb = 2840,
                 ),

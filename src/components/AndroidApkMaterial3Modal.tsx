@@ -83,7 +83,10 @@ interface AndroidApkMaterial3ModalProps {
   demoTab?: PwaTab | null;
   demoSeverity?: MobileAlertSeverity | null;
   narratorDockedLeft?: boolean;
+  repairedSocavonIds?: readonly string[];
 }
+
+const NO_REPAIRS: readonly string[] = [];
 
 export function AndroidApkMaterial3Modal({
   open,
@@ -95,6 +98,7 @@ export function AndroidApkMaterial3Modal({
   demoTab = null,
   demoSeverity = null,
   narratorDockedLeft = false,
+  repairedSocavonIds = NO_REPAIRS,
 }: AndroidApkMaterial3ModalProps) {
   const [tab, setTab] = useState<PwaTab>('inicio');
   const [dark, setDark] = useState(false);
@@ -180,8 +184,8 @@ export function AndroidApkMaterial3Modal({
   }, [severityOverride, hydrology.riverRiseM]);
 
   const activeRoute = useMemo(
-    () => computeMobileSafeRoute(activePoint, activeSeverity),
-    [activePoint, activeSeverity],
+    () => computeMobileSafeRoute(activePoint, activeSeverity, repairedSocavonIds, effectiveRiverRise),
+    [activePoint, activeSeverity, repairedSocavonIds, effectiveRiverRise],
   );
   const todayForecast = weatherDays[0];
 
@@ -221,6 +225,9 @@ export function AndroidApkMaterial3Modal({
       hour: '2-digit',
       minute: '2-digit',
     });
+    if (!activeRoute.shelter) {
+      return [{ id: 'blocked', sender: 'Alerta Río Pove', urgent: true, text: 'No hay ruta candidata disponible. Evita los socavones activos y consulta una ruta oficial.', time: timeStr }];
+    }
     if (activeSeverity === 'ROJA') {
       return [
         {
@@ -517,7 +524,9 @@ export function AndroidApkMaterial3Modal({
               </div>
 
               <p className="mt-2.5 text-[12.5px] leading-snug opacity-95">
-                {isAlertRed
+                {!activeRoute.shelter
+                  ? 'Sin ruta candidata disponible. Consulta una ruta oficial.'
+                  : isAlertRed
                   ? 'Aléjate de la ribera del Río Pove y dirígete a tu refugio en cota alta.'
                   : activeSeverity === 'AMARILLA'
                     ? 'Lluvia moderada en cabecera. Mantente atento a posibles avisos.'
@@ -537,10 +546,10 @@ export function AndroidApkMaterial3Modal({
                     <Navigation className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <p className={`text-[11px] font-medium ${mutedText}`}>Refugio más cercano</p>
-                    <p className="text-[14px] font-semibold truncate">{activeRoute.shelter.name}</p>
-                    <p className="text-[12px] text-emerald-600 font-medium">
-                      {activeRoute.walkMinutes} min a pie · {activeRoute.distanceM} m
+                    <p className={`text-[11px] font-medium ${mutedText}`}>Refugio candidato</p>
+                    <p className="text-[14px] font-semibold truncate">{activeRoute.shelter?.name ?? 'Sin ruta candidata'}</p>
+                    <p className={`text-[12px] font-medium ${activeRoute.shelter ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      {activeRoute.shelter ? `${activeRoute.walkMinutes} min a pie · ${activeRoute.distanceM} m` : 'Consulta una ruta oficial'}
                     </p>
                   </div>
                 </div>
@@ -694,20 +703,13 @@ export function AndroidApkMaterial3Modal({
                     <p className={`text-[11px] font-medium ${mutedText}`}>
                       Ruta seca desde {activePoint.name}
                     </p>
-                    <p className="text-[14px] font-semibold truncate">{activeRoute.shelter.name}</p>
-                    <p className="text-[12px] text-emerald-600 font-medium">
-                      {activeRoute.walkMinutes} min · {activeRoute.distanceM} m · misma orilla
+                    <p className="text-[14px] font-semibold truncate">{activeRoute.shelter?.name ?? 'Sin ruta candidata'}</p>
+                    <p className={`text-[12px] font-medium ${activeRoute.shelter ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      {activeRoute.shelter ? `${activeRoute.walkMinutes} min · ${activeRoute.distanceM} m · misma orilla` : 'Consulta una ruta oficial'}
                     </p>
+                    {activeRoute.startInsideSocavon && <p className="text-[11px] text-rose-600">Tu punto está dentro de una zona de exclusión.</p>}
+                    <p className={`text-[11px] ${mutedText}`}>{activeRoute.exclusions.length} zonas de exclusión por socavones activos (radios simulados).</p>
                   </div>
-                  <a
-                    href={`https://www.google.com/maps/dir/?api=1&destination=${activeRoute.shelter.lat},${activeRoute.shelter.lon}&travelmode=walking`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="shrink-0 px-3 py-2 rounded-xl bg-[#00A884] hover:bg-[#059669] text-white text-[12px] font-semibold flex items-center gap-1"
-                  >
-                    <span>Ir</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
                 </div>
               )}
             </div>

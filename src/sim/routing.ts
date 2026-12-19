@@ -1,5 +1,12 @@
-import { ShelterPoint, getRiverBankSide } from '../data/santoDomingoData';
-import { FloodSimulationResult, TerrainModel, gridToLatLon, latLonToGrid } from './hydrology';
+import { ShelterPoint, getRiverBankSide, RIO_POVE_WAYPOINTS } from '../data/santoDomingoData';
+import { FloodSimulationResult, TerrainModel, latLonToGrid } from './hydrology';
+import {
+  canTraverseSocavonSegment,
+  getActiveSocavonExclusions,
+  isInsideSocavonExclusion,
+  METERS_PER_DEGREE,
+  type GeoPoint,
+} from './socavonRouting';
 
 export interface RouteCoordinate {
   row: number;
@@ -21,6 +28,7 @@ export interface EvacuationRouteResult {
   walkMinutes: number;
   streetsUsed: string[];
   maxRouteDepthM: number;
+  startInsideSocavon: boolean;
 }
 
 // Physical cell spacing for Barrio Zaracay corridor (~1,070m / 47 cols = ~23m, ~763m / 47 rows = ~16m)
@@ -34,6 +42,8 @@ export function findSafeEvacuationRoute(
   startRow: number,
   startCol: number,
   shelters: ShelterPoint[],
+  repairedSocavonIds: readonly string[] = [],
+  exactOrigin?: GeoPoint,
 ): EvacuationRouteResult {
   const { rows, cols, elevations, riverMask, streetMask, streetNames } = terrain;
   const r0 = Math.max(0, Math.min(rows - 1, Math.round(startRow)));
@@ -44,6 +54,32 @@ export function findSafeEvacuationRoute(
   const isStartFlooded = startDepthM >= 0.15;
 
   const total = rows * cols;
+  const exclusions = getActiveSocavonExclusions(repairedSocavonIds);
+  const coordinates = Array.from({ length: total }, (_, index) => ({
+    lat: terrain.bounds.latMax - Math.floor(index / cols) / (rows - 1) * (terrain.bounds.latMax - terrain.bounds.latMin),
+    lon: terrain.bounds.lonMin + (index % cols) / (cols - 1) * (terrain.bounds.lonMax - terrain.bounds.lonMin),
+  }));
+  if (exactOrigin) coordinates[startIdx] = exactOrigin;
+  const startGeo = coordinates[startIdx];
+  const startInsideSocavon = exclusions.some((zone) => isInsideSocavonExclusion(startGeo, zone));
+  const startBank = getRiverBankSide(startGeo.lat, startGeo.lon);
+  const banks = coordinates.map((p) => getRiverBankSide(p.lat, p.lon));
+
+  // The river centerline is piecewise linear. Test its bends as well as the endpoints.
+  const staysOnBank = (from: GeoPoint, to: GeoPoint) => {
+    if (getRiverBankSide(to.lat, to.lon) !== startBank) return false;
+    return RIO_POVE_WAYPOINTS.every(([, lon]) => {
+      if (lon <= Math.min(from.lon, to.lon) || lon >= Math.max(from.lon, to.lon)) return true;
+      const t = (lon - from.lon) / (to.lon - from.lon);
+      return getRiverBankSide(from.lat + t * (to.lat - from.lat), lon) === startBank;
+    });
+  };
+  const unavailable: EvacuationRouteResult = {
+    targetShelter: null,
+    shelterStatus: 'sin_refugio_seco',
+    startDepthM, startElevationM, isStartFlooded, startInsideSocavon,
+    path: [], distanceM: 0, walkMinutes: 0, streetsUsed: [], maxRouteDepthM: startDepthM,
+  };
   // Build a 1-cell riverbank exclusion buffer so evacuation paths actively move AWAY from Río Pove
   const riverBufferMask = new Uint8Array(total);
   for (let r = 0; r < rows; r++) {
@@ -61,11 +97,8 @@ export function findSafeEvacuationRoute(
     }
   }
 
-  const startGeo = gridToLatLon(r0, c0, terrain.bounds, rows, cols);
-  const startBank = getRiverBankSide(startGeo.lat, startGeo.lon);
-
   // Identify shelters sitting on dry high ground (< 0.12 m water) well outside the river channel
-  const allDryShelters = shelters
+  const shelterCells = shelters
     .map((shelter) => {
       const { row, col } = latLonToGrid(shelter.lat, shelter.lon, terrain.bounds, rows, cols);
       const idx = row * cols + col;
@@ -78,25 +111,15 @@ export function findSafeEvacuationRoute(
         bank: getRiverBankSide(shelter.lat, shelter.lon),
       };
     })
-    .filter((s) => s.depth < 0.12 && riverMask[s.idx] === 0 && riverBufferMask[s.idx] === 0);
-
-  // Always prefer dry high-ground shelters on the SAME bank of Río Pove so the route never sends anyone toward the river
-  const sameBankShelters = allDryShelters.filter((s) => s.bank === startBank);
-  const shelterCells = sameBankShelters.length > 0 ? sameBankShelters : allDryShelters;
+    .filter((s) => s.depth < 0.12 && riverMask[s.idx] === 0 && riverBufferMask[s.idx] === 0 &&
+      s.bank === startBank && banks[s.idx] === startBank &&
+      !exclusions.some((zone) => isInsideSocavonExclusion(s.shelter, zone) ||
+        isInsideSocavonExclusion(coordinates[s.idx], zone)) &&
+      canTraverseSocavonSegment(coordinates[s.idx], s.shelter, exclusions) &&
+      staysOnBank(coordinates[s.idx], s.shelter));
 
   if (shelterCells.length === 0) {
-    return {
-      targetShelter: null,
-      shelterStatus: 'sin_refugio_seco',
-      startDepthM,
-      startElevationM,
-      isStartFlooded,
-      path: [],
-      distanceM: 0,
-      walkMinutes: 0,
-      streetsUsed: [],
-      maxRouteDepthM: startDepthM,
-    };
+    return unavailable;
   }
 
   // Dijkstra multi-target from startCell to find nearest reachable dry shelter avoiding river & flooded cells
@@ -184,6 +207,8 @@ export function findSafeEvacuationRoute(
       if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
       const v = nr * cols + nc;
       if (visited[v]) continue;
+      if (banks[v] !== startBank || !staysOnBank(coordinates[u], coordinates[v])) continue;
+      if (!canTraverseSocavonSegment(coordinates[u], coordinates[v], exclusions)) continue;
 
       // Never route into the Río Pove channel from land; if starting inside channel, escape immediately
       if (riverMask[v] === 1 && riverMask[u] === 0) continue;
@@ -212,28 +237,7 @@ export function findSafeEvacuationRoute(
   }
 
   if (!reachedTarget) {
-    // Fallback: pick closest dry shelter on the SAME bank geographically so user always evacuates away from Río Pove
-    let closest = shelterCells[0];
-    let bestGeo = Infinity;
-    for (const sc of shelterCells) {
-      const geo = Math.hypot((sc.row - r0) * CELL_METERS_Y, (sc.col - c0) * CELL_METERS_X);
-      if (geo < bestGeo) {
-        bestGeo = geo;
-        closest = sc;
-      }
-    }
-    return {
-      targetShelter: closest.shelter,
-      shelterStatus: 'seguro',
-      startDepthM,
-      startElevationM,
-      isStartFlooded,
-      path: [],
-      distanceM: Math.round(bestGeo),
-      walkMinutes: Math.max(1, Math.round(bestGeo / WALK_SPEED_M_PER_MIN)),
-      streetsUsed: ['Salida directa hacia cota alta alejada del río'],
-      maxRouteDepthM: startDepthM,
-    };
+    return unavailable;
   }
 
   // Reconstruct path
@@ -254,7 +258,7 @@ export function findSafeEvacuationRoute(
     const idx = indices[i];
     const rr = Math.floor(idx / cols);
     const cc = idx % cols;
-    const { lat, lon } = gridToLatLon(rr, cc, terrain.bounds, rows, cols);
+    const { lat, lon } = coordinates[idx];
     const depthM = Math.round(flood.depths[idx] * 100) / 100;
     if (depthM > maxRouteDepthM) maxRouteDepthM = depthM;
     const sName = streetNames[idx];
@@ -262,9 +266,8 @@ export function findSafeEvacuationRoute(
 
     if (i > 0) {
       const prevIdx = indices[i - 1];
-      const pr = Math.floor(prevIdx / cols);
-      const pc = prevIdx % cols;
-      distanceM += Math.hypot((rr - pr) * CELL_METERS_Y, (cc - pc) * CELL_METERS_X);
+      const prev = coordinates[prevIdx];
+      distanceM += Math.hypot(lat - prev.lat, (lon - prev.lon) * Math.cos(lat * Math.PI / 180)) * METERS_PER_DEGREE;
     }
 
     path.push({
@@ -275,6 +278,13 @@ export function findSafeEvacuationRoute(
       elevation: Math.round(elevations[idx] * 10) / 10,
       depthM,
     });
+  }
+
+  const last = path[path.length - 1];
+  const { lat, lon } = reachedTarget.shelter;
+  if (last.lat !== lat || last.lon !== lon) {
+    distanceM += Math.hypot(lat - last.lat, (lon - last.lon) * Math.cos(lat * Math.PI / 180)) * METERS_PER_DEGREE;
+    path.push({ ...last, lat, lon });
   }
 
   const roundedDist = Math.max(40, Math.round(distanceM));
@@ -295,5 +305,6 @@ export function findSafeEvacuationRoute(
     walkMinutes,
     streetsUsed,
     maxRouteDepthM,
+    startInsideSocavon,
   };
 }

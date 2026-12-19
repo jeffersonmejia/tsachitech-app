@@ -52,8 +52,12 @@ fun GuideScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Pasos desde ${uiState.activeLocation.name}", style = MaterialTheme.typography.titleMedium)
                 Text("1. Corta energía eléctrica y gas antes de salir.", style = MaterialTheme.typography.bodyMedium)
-                Text("2. Evacúa a pie por ${route.exitStreet}. Nunca cruces corrientes ni puentes inundados.", style = MaterialTheme.typography.bodyMedium)
-                Text("3. Dirígete a ${route.shelter.name} (${route.distanceM} m · ${route.walkMinutes} min a pie).", style = MaterialTheme.typography.bodyMedium)
+                if (route.shelter != null) {
+                    Text("2. Sigue el trazado del mapa evitando socavones y zonas inundadas.", style = MaterialTheme.typography.bodyMedium)
+                    Text("3. Dirígete a ${route.shelter.name} (${route.distanceM} m · ${route.walkMinutes} min a pie).", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text("No hay ruta candidata disponible. Consulta una ruta oficial.", style = MaterialTheme.typography.bodyMedium)
+                }
                 Text("4. Confirma tu llegada con familiares o brigadistas y espera aviso oficial del GAD.", style = MaterialTheme.typography.bodyMedium)
             }
         }

@@ -4297,14 +4297,13 @@ export function TerrainViewport3D({
       routeGroup.clear();
       if (curRoute.path.length >= 2) {
         const pts = curRoute.path.map((p) => {
-          const { x, z } = gridToWorld(p.row, p.col, rows, cols);
+          const { x, z } = sampleTerrainAt(p.lat, p.lon);
           const y =
             elevToWorldY(liveTerrain.elevations[p.row * cols + p.col] + p.depthM, liveTerrain.minElevation) +
             0.14;
           return new THREE.Vector3(x, y, z);
         });
-        const curve = new THREE.CatmullRomCurve3(pts);
-        const routeGeo = new THREE.TubeGeometry(curve, Math.max(24, pts.length * 3), 0.085, 8, false);
+        // Follow the validated straight segments. Spline interpolation could cut across an exclusion.
         const routeMat = new THREE.MeshStandardMaterial({
           color: 0x10b981,
           emissive: 0x059669,
@@ -4312,7 +4311,12 @@ export function TerrainViewport3D({
           roughness: 0.28,
           metalness: 0.1,
         });
-        routeGroup.add(new THREE.Mesh(routeGeo, routeMat));
+        for (let i = 1; i < pts.length; i++) {
+          if (pts[i - 1].equals(pts[i])) continue;
+          const segment = new THREE.LineCurve3(pts[i - 1], pts[i]);
+          const routeGeo = new THREE.TubeGeometry(segment, 1, 0.085, 8, false);
+          routeGroup.add(new THREE.Mesh(routeGeo, routeMat));
+        }
       }
 
       lastLabelSyncMs = 0;

@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -20,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import com.santodomingo.alertazaracay.data.*
 import com.santodomingo.alertazaracay.ui.theme.*
 import com.santodomingo.alertazaracay.viewmodel.ZaracayUiState
+import kotlin.math.PI
+import kotlin.math.cos
 
 @Composable
 fun MapScreen(
@@ -92,6 +95,18 @@ fun MapScreen(
                         style = Stroke(width = 9f, cap = StrokeCap.Round),
                     )
 
+                    val metersPerDegree = PI * 6371000 / 180
+                    route.exclusions.forEach { zone ->
+                        val center = toCanvas(zone.center.lat, zone.center.lon)
+                        val east = toCanvas(zone.center.lat, zone.center.lon + zone.radiusM / (metersPerDegree * cos(Math.toRadians(zone.center.lat))))
+                        val north = toCanvas(zone.center.lat + zone.radiusM / metersPerDegree, zone.center.lon)
+                        val rx = east.x - center.x
+                        val ry = center.y - north.y
+                        val color = if (zone.critical) Color(0xFFDC2626) else Color(0xFFD97706)
+                        drawOval(color.copy(alpha = 0.25f), Offset(center.x - rx, center.y - ry), Size(rx * 2, ry * 2))
+                        drawOval(color, Offset(center.x - rx, center.y - ry), Size(rx * 2, ry * 2), style = Stroke(width = 2f))
+                    }
+
                     val routePath = Path()
                     route.waypoints.forEachIndexed { idx, pt ->
                         val p = toCanvas(pt.lat, pt.lon)
@@ -119,7 +134,7 @@ fun MapScreen(
 
                     ZaracayOfflineData.shelters.forEach { shelter ->
                         val pos = toCanvas(shelter.lat, shelter.lon)
-                        val isTarget = shelter.id == route.shelter.id
+                        val isTarget = shelter.id == route.shelter?.id
                         drawCircle(
                             color = if (isTarget) SafeGreen else Color(0xFF0F766E),
                             radius = if (isTarget) 15f else 9f,
@@ -185,21 +200,23 @@ fun MapScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        route.shelter.name,
+                        route.shelter?.name ?: "Sin ruta candidata",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        "${route.walkMinutes} min",
+                        if (route.shelter != null) "${route.walkMinutes} min" else "—",
                         style = MaterialTheme.typography.labelLarge,
                         color = SafeGreen,
                     )
                 }
                 Text(
-                    "Salida por ${route.exitStreet} (${route.distanceM} m · Margen ${route.bankSide}, sin cruzar el río).",
+                    if (route.shelter != null) "Sigue el recorrido del mapa (${route.distanceM} m · Margen ${route.bankSide})." else "Consulta una ruta oficial.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text("${route.exclusions.size} zonas de exclusión por socavones activos (radios simulados).", style = MaterialTheme.typography.bodySmall)
+                if (route.startInsideSocavon) Text("Tu punto está dentro de una zona de exclusión.", color = AlertRed)
             }
         }
     }

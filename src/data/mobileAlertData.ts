@@ -5,10 +5,12 @@ import {
   SHELTERS,
   STREET_SEGMENTS,
   getRiverBankSide,
-  getRiverCenterLatAtLon,
   type ShelterPoint,
 } from './santoDomingoData.ts';
 import type { InamhiAlertLevel } from '../sim/inamhi.ts';
+import { buildSantoDomingoTerrain, getScenarioFloodResult, latLonToGrid } from '../sim/hydrology.ts';
+import { findSafeEvacuationRoute } from '../sim/routing.ts';
+import { getActiveSocavonExclusions, type SocavonExclusion } from '../sim/socavonRouting.ts';
 
 export type MobileAlertSeverity = 'VERDE' | 'AMARILLA' | 'NARANJA' | 'ROJA';
 
@@ -143,13 +145,15 @@ export const VIRTUAL_ZARACAY_POINTS: VirtualZaracayPoint[] = [
 ];
 
 export interface MobileRoutePlan {
-  shelter: ShelterPoint;
+  shelter: ShelterPoint | null;
   distanceM: number;
   walkMinutes: number;
   exitStreet: string;
   avoidedBridge: string | null;
   bankSide: 'norte' | 'sur';
   waypoints: [number, number][];
+  exclusions: SocavonExclusion[];
+  startInsideSocavon: boolean;
 }
 
 export function isInsideZaracayBounds(lat: number, lon: number): boolean {
@@ -195,57 +199,37 @@ export function isBridgeClosedAtSeverity(bridgeId: string, severity: MobileAlert
  * Computes a dry-land safe evacuation route strictly on the user's OWN bank of Río Pove.
  * Never crosses the river channel and always bends away from the riverbank toward elevated ground.
  */
+let mobileTerrain: ReturnType<typeof buildSantoDomingoTerrain> | undefined;
+
 export function computeMobileSafeRoute(
   point: VirtualZaracayPoint,
   severity: MobileAlertSeverity,
+  repairedSocavonIds: readonly string[] = [],
+  riverRiseM = MOBILE_ALERT_LEVELS[severity].riverRiseM,
 ): MobileRoutePlan {
   const bankSide = getRiverBankSide(point.lat, point.lon);
-
-  // Strictly restrict shelters to the SAME bank of Río Pove so the route NEVER sends the user into the river
-  const sameBankShelters = SHELTERS.filter((s) => getRiverBankSide(s.lat, s.lon) === bankSide);
-  const candidates = sameBankShelters.length > 0 ? sameBankShelters : SHELTERS;
-
-  const shelter = candidates.reduce((best, s) => {
-    const dBest = haversineMeters(point.lat, point.lon, best.lat, best.lon);
-    const dCur = haversineMeters(point.lat, point.lon, s.lat, s.lon);
-    return dCur < dBest ? s : best;
-  }, candidates[0]);
-
-  const straightM = haversineMeters(point.lat, point.lon, shelter.lat, shelter.lon);
-  const distanceM = Math.max(95, Math.round(straightM * 1.15));
-  const walkMinutes = Math.max(2, Math.ceil(distanceM / 72));
-
-  // Build intermediate waypoint guaranteed to move away from Río Pove centerline on the user's dry side
-  const midLon = (point.lon + shelter.lon) / 2;
-  const riverAtMid = getRiverCenterLatAtLon(midLon);
-  const rawMidLat = (point.lat + shelter.lat) / 2;
-  const safeMarginLat = 0.00055; // ~60 m dry buffer away from river channel
-
-  const midLat =
-    bankSide === 'sur'
-      ? Math.min(rawMidLat - 0.00025, riverAtMid - safeMarginLat)
-      : Math.max(rawMidLat + 0.00025, riverAtMid + safeMarginLat);
-
-  const clampedMidLat = Math.max(
-    CORRIDOR_BOUNDS.latMin + 0.00018,
-    Math.min(CORRIDOR_BOUNDS.latMax - 0.00018, midLat),
-  );
-
   const avoidedBridge =
     severity === 'NARANJA' || severity === 'ROJA' ? point.criticalBridgeName : null;
+  const exclusions = getActiveSocavonExclusions(repairedSocavonIds);
+  const terrain = mobileTerrain ??= buildSantoDomingoTerrain();
+  const { row, col } = latLonToGrid(point.lat, point.lon, terrain.bounds, terrain.rows, terrain.cols);
+  const route = isInsideZaracayBounds(point.lat, point.lon)
+    ? findSafeEvacuationRoute(
+        terrain, getScenarioFloodResult(terrain, riverRiseM),
+        row, col, SHELTERS, repairedSocavonIds, point,
+      )
+    : null;
 
   return {
-    shelter,
-    distanceM,
-    walkMinutes,
-    exitStreet: point.primaryExitStreet,
+    shelter: route?.targetShelter ?? null,
+    distanceM: route?.distanceM ?? 0,
+    walkMinutes: route?.walkMinutes ?? 0,
+    exitStreet: route?.streetsUsed[0] || 'Sin ruta calculada',
     avoidedBridge,
     bankSide,
-    waypoints: [
-      [point.lat, point.lon],
-      [clampedMidLat, midLon],
-      [shelter.lat, shelter.lon],
-    ],
+    waypoints: route?.path.map(({ lat, lon }) => [lat, lon]) ?? [],
+    exclusions,
+    startInsideSocavon: route?.startInsideSocavon ?? false,
   };
 }
 
@@ -284,16 +268,19 @@ export function buildGsm7AlertSms(
   route: MobileRoutePlan,
 ): string {
   const level = MOBILE_ALERT_LEVELS[severity];
+  if (!route.shelter) {
+    return normalizeGsm7(`ALERTA ZARACAY: Sin ruta calculada para ${point.name}. Evite socavones y zonas inundadas. Consulte la ruta oficial. ECU 911.`);
+  }
 
   let raw = '';
   if (severity === 'VERDE') {
-    raw = `ALERTA ZARACAY (${point.name}): Registro activo. Punto seguro asignado: ${route.shelter.name} por ${route.exitStreet} (${route.walkMinutes} min). ECU 911.`;
+    raw = `ALERTA ZARACAY: Registro activo. Refugio ${route.shelter.name}. Sigue el trazado del mapa offline (${route.walkMinutes} min). ECU 911.`;
   } else if (severity === 'AMARILLA') {
     raw = `VIGILANCIA RIO POVE: Lluvia ${level.rain24hMm}mm. Sector ${point.name}: prepare mochila y documentos. Punto seguro: ${route.shelter.name}.`;
   } else if (severity === 'NARANJA') {
-    raw = `ALERTA RIO POVE (+${level.riverRiseM.toFixed(1)}m): NO cruce ${point.criticalBridgeName}. Salga por ${route.exitStreet} a ${route.shelter.name}.`;
+    raw = `ALERTA RIO POVE (+${level.riverRiseM.toFixed(1)}m): No cruces puentes. Sigue ruta del mapa offline a ${route.shelter.name}. Evita socavones.`;
   } else {
-    raw = `EVACUACION RIO POVE (+${level.riverRiseM.toFixed(1)}m): Salga de ${point.name} por ${route.exitStreet} hacia ${route.shelter.name} (${route.walkMinutes} min). ECU 911.`;
+    raw = `EVACUACION RIO POVE (+${level.riverRiseM.toFixed(1)}m): Sigue ruta del mapa offline a ${route.shelter.name} (${route.walkMinutes} min). Evita socavones. ECU 911.`;
   }
 
   return normalizeGsm7(raw);
@@ -320,7 +307,7 @@ export function maskPhoneE164(phoneE164: string): string {
 
 export function buildOfflinePackPayload() {
   return {
-    version: '1.1.0',
+    version: '1.2.0',
     corridor: 'Barrio Zaracay, Río Pove (Santo Domingo, Ecuador)',
     generatedAt: new Date().toISOString(),
     bounds: CORRIDOR_BOUNDS,
@@ -329,6 +316,7 @@ export function buildOfflinePackPayload() {
     shelters: SHELTERS,
     streets: STREET_SEGMENTS,
     sectors: VIRTUAL_ZARACAY_POINTS,
+    socavonExclusions: getActiveSocavonExclusions(),
     emergencyContacts: [
       { id: 'ecu911', name: 'ECU 911 Emergencias', phone: '911', note: 'Llamada gratuita sin internet' },
       {

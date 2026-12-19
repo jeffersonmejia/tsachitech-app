@@ -175,6 +175,7 @@ export default function App() {
   });
 
   const [evacuationPlan, setEvacuationPlan] = useState<EvacuationPlanData | null>(null);
+  const planRequestVersion = useRef(0);
   const [planError, setPlanError] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
 
@@ -375,8 +376,9 @@ export default function App() {
         selectedPoint.row,
         selectedPoint.col,
         SHELTERS,
+        repairedSocavonIds,
       ),
-    [terrain, flood, selectedPoint.row, selectedPoint.col],
+    [terrain, flood, selectedPoint.row, selectedPoint.col, repairedSocavonIds],
   );
 
   const handleToggleSound = () => {
@@ -661,18 +663,28 @@ export default function App() {
   };
 
   const buildInstantEvacuationPlan = (scenarioLabel: string): EvacuationPlanData => {
+    if (!route.targetShelter) {
+      return {
+        urgencyLevel: 'PREVENTIVO',
+        summary: 'No se encontró un recorrido candidato que evite las zonas inundadas y los socavones activos.',
+        steps: ['Consulta una ruta oficial con las autoridades locales.'],
+        climateOutlook: `Escenario: ${scenarioLabel}.`,
+        safetyTip: 'Evita las zonas de exclusión señaladas en el mapa.',
+      };
+    }
     const shelterName = route.targetShelter?.name ?? 'Punto seguro en cota alta';
     const mainStreets =
       route.streetsUsed.length > 0 ? route.streetsUsed.join(' → ') : 'vías altas de Barrio Zaracay';
     const urgencyLevel: EvacuationPlanData['urgencyLevel'] =
       route.startDepthM >= 0.45
         ? 'EVACUACION_INMEDIATA'
-        : route.startDepthM >= 0.15 || hydrology.riverRiseM >= 2.2
+        : route.startInsideSocavon || route.startDepthM >= 0.15 || hydrology.riverRiseM >= 2.2
           ? 'PREVENTIVO'
           : 'ZONA_SEGURA';
 
-    const summary =
-      route.startDepthM >= 0.15
+    const summary = route.startInsideSocavon
+      ? `Tu punto en ${selectedPoint.label} está dentro de una zona de exclusión por socavón activo. El recorrido candidato inicia alejándose del socavón y continúa hacia ${shelterName} (${route.distanceM} m).`
+      : route.startDepthM >= 0.15
         ? `Tu punto en ${selectedPoint.label} registra ${route.startDepthM.toFixed(2)} m de agua en ${scenarioLabel}. Evacúa de inmediato por ${mainStreets} hacia ${shelterName}, a ${route.distanceM} m (${route.walkMinutes} min a pie).`
         : `Tu punto en ${selectedPoint.label} se mantiene en zona seca (${route.startElevationM.toFixed(1)} m s.n.m.) bajo ${scenarioLabel} con crecida de +${hydrology.riverRiseM.toFixed(2)} m en el Río Pove. Si el nivel sube, dirígete por ${mainStreets} hacia ${shelterName} (${route.walkMinutes} min a pie).`;
 
@@ -704,6 +716,7 @@ export default function App() {
   };
 
   const handleGeneratePlan = async () => {
+    const requestVersion = ++planRequestVersion.current;
     setActiveModal('plan');
     setPlanError(null);
 
@@ -716,6 +729,10 @@ export default function App() {
 
     // Show accurate visual evacuation plan immediately on screen (no waiting or Drive required)
     setEvacuationPlan(buildInstantEvacuationPlan(scenarioLabel));
+    if (!route.targetShelter || route.startInsideSocavon) {
+      setIsGenerating(false);
+      return;
+    }
     setIsGenerating(true);
 
     const upcomingSummary = weatherDays
@@ -751,13 +768,13 @@ export default function App() {
         plan?: EvacuationPlanData;
       };
 
-      if (response.ok && payload.plan) {
+      if (requestVersion === planRequestVersion.current && response.ok && payload.plan) {
         setEvacuationPlan(payload.plan);
       }
     } catch {
       // Keep the instant hydrologic evacuation plan displayed cleanly on screen
     } finally {
-      setIsGenerating(false);
+      if (requestVersion === planRequestVersion.current) setIsGenerating(false);
     }
   };
 
@@ -773,6 +790,7 @@ export default function App() {
         weatherDays={weatherDays}
         weatherSource={weatherSource}
         hydrology={hydrology}
+        repairedSocavonIds={repairedSocavonIds}
       />
     );
   }
@@ -826,6 +844,9 @@ export default function App() {
   };
 
   const handleToggleRepairSocavon = (id: string) => {
+    planRequestVersion.current++;
+    setIsGenerating(false);
+    setEvacuationPlan(null);
     setRepairedSocavonIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
@@ -1065,6 +1086,7 @@ export default function App() {
         weatherSource={weatherSource}
         hydrology={hydrology}
         demoTab={activeShowcaseMobileTab}
+        repairedSocavonIds={repairedSocavonIds}
         demoSeverity={activeShowcaseMobileSeverity}
         narratorDockedLeft={autoShowcaseActive}
       />

@@ -22,6 +22,7 @@ import {
   type MobileRoutePlan,
   type VirtualZaracayPoint,
 } from '../data/mobileAlertData';
+import { METERS_PER_DEGREE } from '../sim/socavonRouting';
 
 interface ZaracayOfflineMap2DProps {
   dark: boolean;
@@ -208,6 +209,19 @@ export function ZaracayOfflineMap2D({
         />
 
         {/* Evacuation route */}
+        {route.exclusions.map((zone) => {
+          const center = project(zone.lat, zone.lon);
+          const east = project(zone.lat, zone.lon + zone.radiusM / (METERS_PER_DEGREE * Math.cos(zone.lat * Math.PI / 180)));
+          const north = project(zone.lat + zone.radiusM / METERS_PER_DEGREE, zone.lon);
+          return (
+            <ellipse key={zone.id} cx={center.x} cy={center.y}
+              rx={east.x - center.x} ry={center.y - north.y}
+              fill={zone.severity === 'critico' ? '#DC262640' : '#F59E0B40'}
+              stroke={zone.severity === 'critico' ? '#DC2626' : '#D97706'} strokeDasharray="3 2">
+              <title>{`Socavón activo · radio simulado ${zone.radiusM.toFixed(1)} m`}</title>
+            </ellipse>
+          );
+        })}
         <path
           d={routePath}
           fill="none"
@@ -254,7 +268,7 @@ export function ZaracayOfflineMap2D({
         {/* Shelters */}
         {SHELTERS.map((shelter) => {
           const pos = project(shelter.lat, shelter.lon);
-          const isTarget = shelter.id === route.shelter.id;
+          const isTarget = shelter.id === route.shelter?.id;
           return (
             <g
               key={shelter.id}

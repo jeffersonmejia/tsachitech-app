@@ -416,10 +416,10 @@ export function SimModals({
                   </div>
                   <div
                     className={`font-semibold mt-0.5 ${
-                      route.isStartFlooded ? 'text-rose-700' : 'text-emerald-700'
+                      route.isStartFlooded || route.startInsideSocavon ? 'text-rose-700' : 'text-emerald-700'
                     }`}
                   >
-                    {route.isStartFlooded
+                    {route.startInsideSocavon ? 'Zona de exclusión' : route.isStartFlooded
                       ? `Inundado (${route.startDepthM.toFixed(2)} m)`
                       : 'Zona seca'}
                   </div>
@@ -439,7 +439,7 @@ export function SimModals({
                     Refugio asignado
                   </div>
                   <div className="font-semibold text-slate-900 mt-0.5 truncate">
-                    {route.targetShelter?.name ?? 'Cota alta'}
+                    {route.targetShelter?.name ?? 'Sin ruta candidata'}
                   </div>
                 </div>
                 <div>
@@ -448,7 +448,7 @@ export function SimModals({
                     Ruta segura
                   </div>
                   <div className="font-mono-tabular font-semibold text-emerald-700 mt-0.5">
-                    {route.distanceM} m ({route.walkMinutes} min)
+                    {route.targetShelter ? `${route.distanceM} m (${route.walkMinutes} min)` : 'No disponible'}
                   </div>
                 </div>
               </div>

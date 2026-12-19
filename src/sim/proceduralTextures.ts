@@ -43,6 +43,9 @@ export interface ZaracayTextureBundle {
   busEjecutransSide: THREE.CanvasTexture;
   busEjecutransFront: THREE.CanvasTexture;
   busEjecutransRoof: THREE.CanvasTexture;
+  busFlotaImbaburaSide: THREE.CanvasTexture;
+  busFlotaImbaburaFront: THREE.CanvasTexture;
+  busFlotaImbaburaRoof: THREE.CanvasTexture;
   foliageCanopyAlpha: THREE.CanvasTexture;
   broadTropicalLeafAlpha: THREE.CanvasTexture;
   treeBark: THREE.CanvasTexture;
@@ -95,10 +98,15 @@ function finalizeTexture(
   repeatX = 1,
   repeatY = 1,
   wrapTRepeat = false,
+  generateMipmaps = true,
 ): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = Math.min(8, maxAnisotropy);
+  tex.anisotropy = generateMipmaps ? Math.min(8, maxAnisotropy) : 1;
+  tex.generateMipmaps = generateMipmaps;
+  if (!generateMipmaps) {
+    tex.minFilter = THREE.LinearFilter;
+  }
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = wrapTRepeat || repeatY > 1 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   if (repeatX !== 1 || repeatY !== 1) {
@@ -544,7 +552,7 @@ function createBancoPichinchaSignTexture(maxAniso: number): THREE.CanvasTexture 
   ctx.textBaseline = 'middle';
   ctx.fillText('BANCO PICHINCHA', 94, 51);
 
-  return finalizeTexture(c, maxAniso, true);
+  return finalizeTexture(c, maxAniso, true, 1, 1, false, false);
 }
 
 /**
@@ -925,7 +933,7 @@ export function createStreetNameDecalTexture(
   ctx.fillStyle = '#ffffff';
   ctx.fillText(upper, 256, 61);
 
-  return finalizeTexture(c, maxAniso, true);
+  return finalizeTexture(c, maxAniso, true, 1, 1, false, false);
 }
 
 function createFacadePbrMaps(
@@ -1294,7 +1302,7 @@ function createPlazaArtistaBannerTexture(maxAniso: number): THREE.CanvasTexture 
   ctx.font = '800 26px Inter, Arial, sans-serif';
   ctx.fillText('Santo Domingo', 30, 187);
 
-  return finalizeTexture(c, maxAniso, true);
+  return finalizeTexture(c, maxAniso, true, 1, 1, false, false);
 }
 
 /**
@@ -1812,6 +1820,8 @@ function createSunGlowTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
   return releaseCanvasAfterGpuUpload(tex);
 }
 
@@ -1849,6 +1859,8 @@ function createCloudPuffSoftTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
   return releaseCanvasAfterGpuUpload(tex);
 }
 
@@ -2178,6 +2190,261 @@ function createBusEjecutransRoofTexture(maxAniso: number): THREE.CanvasTexture {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('PUE-152', 0, 0);
+  ctx.restore();
+
+  return finalizeTexture(c, maxAniso, true);
+}
+
+/**
+ * Authentic interprovincial coach side livery: FLOTA IMBABURA (Disco 34 · IAA-2586),
+ * matching the real Santo Domingo Redondel Sueño de Bolívar sinkhole photos:
+ * pearl-white body, double-tier panoramic dark windows, sweeping crimson-red flame/wing graphic,
+ * royal-blue diagonal rear stripe, and "Flota Imbabura" side script.
+ */
+function createBusFlotaImbaburaSideTexture(maxAniso: number): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 256);
+
+  // Clean pearl-white interprovincial coach hull
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Subtle lower metallic grey shadow & royal-blue bottom skirt stripe
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(0, 214, 512, 42);
+  ctx.fillStyle = '#1d4ed8';
+  ctx.fillRect(0, 232, 512, 16);
+
+  // Upper panoramic dark tinted passenger windows (double-row interprovincial coach look)
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(18, 28, 434, 74);
+  // Subtle sky reflection gradient on upper tinted glass
+  const glassGrad = ctx.createLinearGradient(0, 28, 0, 102);
+  glassGrad.addColorStop(0, 'rgba(148, 163, 184, 0.32)');
+  glassGrad.addColorStop(0.55, 'rgba(30, 41, 59, 0.12)');
+  glassGrad.addColorStop(1, 'rgba(15, 23, 42, 0.45)');
+  ctx.fillStyle = glassGrad;
+  ctx.fillRect(18, 28, 434, 74);
+
+  // Window pillars + subtle seated passenger silhouettes
+  ctx.fillStyle = '#1e293b';
+  for (let x = 22; x < 448; x += 48) {
+    ctx.fillRect(x, 28, 5, 74);
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.18)';
+    ctx.beginPath();
+    ctx.arc(x + 24, 62, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1e293b';
+  }
+
+  // Lower deck / luggage bay smoked window band
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(72, 144, 246, 48);
+  for (let x = 114; x < 316; x += 44) {
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(x, 144, 4, 48);
+  }
+
+  // Iconic sweeping ROYAL-BLUE diagonal rear tail band (Photo 1 & 2)
+  ctx.fillStyle = '#1d4ed8';
+  ctx.beginPath();
+  ctx.moveTo(418, 10);
+  ctx.lineTo(512, 10);
+  ctx.lineTo(512, 248);
+  ctx.lineTo(354, 248);
+  ctx.closePath();
+  ctx.fill();
+
+  // Inner lighter cobalt highlight inside rear tail band
+  ctx.fillStyle = '#2563eb';
+  ctx.beginPath();
+  ctx.moveTo(446, 10);
+  ctx.lineTo(486, 10);
+  ctx.lineTo(426, 248);
+  ctx.lineTo(388, 248);
+  ctx.closePath();
+  ctx.fill();
+
+  // Iconic CRIMSON-RED flame / wing graphic curving up from lower chassis across windows (Photos 1, 2, 3)
+  ctx.fillStyle = '#b91c1c';
+  ctx.beginPath();
+  ctx.moveTo(290, 236);
+  ctx.quadraticCurveTo(368, 178, 396, 108);
+  ctx.quadraticCurveTo(426, 46, 444, 16);
+  ctx.lineTo(462, 28);
+  ctx.quadraticCurveTo(432, 114, 390, 176);
+  ctx.quadraticCurveTo(352, 224, 326, 242);
+  ctx.closePath();
+  ctx.fill();
+
+  // Secondary red flame tongues matching the authentic Flota Imbabura motif
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.moveTo(318, 168);
+  ctx.quadraticCurveTo(348, 116, 378, 56);
+  ctx.lineTo(392, 68);
+  ctx.quadraticCurveTo(372, 122, 354, 168);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(344, 198);
+  ctx.quadraticCurveTo(388, 148, 422, 72);
+  ctx.lineTo(434, 86);
+  ctx.quadraticCurveTo(396, 158, 366, 206);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crisp white mid-deck stripe with bold italic "Flota Imbabura" typography
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(48, 106, 290, 34);
+  ctx.fillStyle = '#1e3a8a';
+  ctx.font = 'italic 800 25px Georgia, "Times New Roman", serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Flota Imbabura', 60, 124);
+
+  // Subtle disco badge near front boarding door
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(14, 128, 32, 92);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 14px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('34', 30, 154);
+
+  // Wheel arch cutouts
+  ctx.fillStyle = '#090d16';
+  ctx.beginPath();
+  ctx.arc(102, 248, 32, Math.PI, 0);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(388, 248, 32, Math.PI, 0);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(446, 248, 28, Math.PI, 0);
+  ctx.fill();
+
+  return finalizeTexture(c, maxAniso, true);
+}
+
+/**
+ * Authentic front mask of Flota Imbabura (Disco 34 · IAA-2586):
+ * dark panoramic windshield, bold white "FLOTA IMBABURA" header, disco "34",
+ * Ecuadorian accent stripe, and modern LED quad headlamps.
+ */
+function createBusFlotaImbaburaFrontTexture(maxAniso: number): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+
+  // Dark glossy front fiberglass fascia & pearl-white outer pillars
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#0b1120';
+  ctx.fillRect(14, 12, 228, 194);
+
+  // Tiny Ecuadorian / Imbabura accent stripe at upper brow
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(88, 14, 28, 6);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(116, 14, 24, 6);
+  ctx.fillStyle = '#2563eb';
+  ctx.fillRect(140, 14, 28, 6);
+
+  // Header signage "FLOTA IMBABURA" + Disco "34" (Photo 3 & 4)
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 13px Arial, Helvetica, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('FLOTA', 128, 34);
+  ctx.font = '900 22px Arial, Helvetica, sans-serif';
+  ctx.fillText('IMBABURA', 128, 56);
+
+  // Upper & lower panoramic windshields with subtle reflection
+  const windGrad = ctx.createLinearGradient(0, 70, 0, 178);
+  windGrad.addColorStop(0, '#1e293b');
+  windGrad.addColorStop(0.45, '#0f172a');
+  windGrad.addColorStop(1, '#1e293b');
+  ctx.fillStyle = windGrad;
+  ctx.fillRect(22, 72, 212, 102);
+
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(22, 114);
+  ctx.lineTo(234, 114);
+  ctx.stroke();
+
+  // Disco "34" right beneath the windshield
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '900 24px Arial, Helvetica, sans-serif';
+  ctx.fillText('34', 128, 192);
+
+  // Lower white bumper with dark intake grille, quad LED headlamps & license plate IAA-2586
+  ctx.fillStyle = '#f1f5f9';
+  ctx.fillRect(0, 206, 256, 50);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(72, 214, 112, 22);
+
+  // Quad bright white LED headlamps
+  ctx.fillStyle = '#fef9c3';
+  ctx.fillRect(16, 214, 44, 18);
+  ctx.fillRect(196, 214, 44, 18);
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(16, 234, 24, 8);
+  ctx.fillRect(216, 234, 24, 8);
+
+  // Plate "IAA-2586"
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(94, 238, 68, 14);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '800 10px monospace';
+  ctx.fillText('IAA-2586', 128, 246);
+
+  return finalizeTexture(c, maxAniso, true);
+}
+
+/**
+ * Authentic pearl-white coach roof of Flota Imbabura with bold "IAA 2586" roof plate
+ * and black front/rear AC & emergency escape hatches (Photos 2, 3, 4).
+ */
+function createBusFlotaImbaburaRoofTexture(maxAniso: number): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 512);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Subtle roof panel seams
+  ctx.strokeStyle = 'rgba(100, 116, 139, 0.22)';
+  ctx.lineWidth = 3;
+  for (let y = 52; y < 512; y += 74) {
+    ctx.beginPath();
+    ctx.moveTo(14, y);
+    ctx.lineTo(242, y);
+    ctx.stroke();
+  }
+
+  // Rear blue/red roofline wrap edge
+  ctx.fillStyle = '#1d4ed8';
+  ctx.fillRect(0, 476, 256, 36);
+
+  // Front dark AC / ventilation pod (clearly visible in overhead Photo 4!)
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(92, 66, 72, 92);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(102, 76, 52, 40);
+
+  // Rear black emergency escape hatch
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(88, 384, 80, 62);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(96, 392, 64, 46);
+
+  // Bold unmistakable roof registration "IAA 2586" (Photos 2, 3 & 4!)
+  ctx.save();
+  ctx.translate(128, 266);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = '#1e293b';
+  ctx.font = '900 46px Arial, Helvetica, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('IAA 2586', 0, 0);
   ctx.restore();
 
   return finalizeTexture(c, maxAniso, true);
@@ -2749,6 +3016,8 @@ function createFallbackGroundTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
   return releaseCanvasAfterGpuUpload(tex);
 }
 
@@ -3514,6 +3783,9 @@ export function createZaracayTextureBundle(maxAnisotropy: number): ZaracayTextur
   const busEjecutransSide = createBusEjecutransSideTexture(maxAnisotropy);
   const busEjecutransFront = createBusEjecutransFrontTexture(maxAnisotropy);
   const busEjecutransRoof = createBusEjecutransRoofTexture(maxAnisotropy);
+  const busFlotaImbaburaSide = createBusFlotaImbaburaSideTexture(maxAnisotropy);
+  const busFlotaImbaburaFront = createBusFlotaImbaburaFrontTexture(maxAnisotropy);
+  const busFlotaImbaburaRoof = createBusFlotaImbaburaRoofTexture(maxAnisotropy);
   const foliageCanopyAlpha = createFoliageCanopyAlphaTexture(maxAnisotropy);
   const broadTropicalLeafAlpha = createBroadTropicalLeafAlphaTexture(maxAnisotropy);
   const [treeBark, treeBarkBump, barkNormal] = createTreeBarkTextures(maxAnisotropy);
@@ -3582,6 +3854,9 @@ export function createZaracayTextureBundle(maxAnisotropy: number): ZaracayTextur
     busEjecutransSide,
     busEjecutransFront,
     busEjecutransRoof,
+    busFlotaImbaburaSide,
+    busFlotaImbaburaFront,
+    busFlotaImbaburaRoof,
     foliageCanopyAlpha,
     broadTropicalLeafAlpha,
     treeBark,
@@ -3656,6 +3931,9 @@ export function createZaracayTextureBundle(maxAnisotropy: number): ZaracayTextur
     busEjecutransSide,
     busEjecutransFront,
     busEjecutransRoof,
+    busFlotaImbaburaSide,
+    busFlotaImbaburaFront,
+    busFlotaImbaburaRoof,
     foliageCanopyAlpha,
     broadTropicalLeafAlpha,
     treeBark,

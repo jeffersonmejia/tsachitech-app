@@ -32,16 +32,27 @@ import { GoogleMapsRadarPanel } from './components/GoogleMapsRadarPanel';
 import { BomboliIntroOverlay } from './components/BomboliIntroOverlay';
 import { AutoShowcaseNarrator } from './components/AutoShowcaseNarrator';
 import {
+  GtaIphoneAlertWidget,
+  unlockEmergencyAlertAudio,
+} from './components/GtaIphoneAlertWidget';
+import {
+  BUS_SCENARIO_TARGET,
+  INITIAL_BUS_SCENARIO_TELEMETRY,
+  evaluateBusSocavonScenario,
+  type BusScenarioMode,
+  type BusSocavonTelemetry,
+} from './sim/busSocavonScenario';
+import {
   AUTO_IDLE_START_SEC,
   AUTO_SHOWCASE_CHAPTERS,
   AUTO_SHOWCASE_TOTAL_SEC,
   getShowcaseChapterAt,
 } from './data/autoShowcaseScript';
 import type { ContainmentStage } from './sim/poveContainmentBuilder';
-import { SuenoBolivarScene } from './components/SuenoBolivarScene';
 import {
   STRUCTURAL_TEST_SPECS,
   ZARACAY_SOCAVONES,
+  detectSocavonDangerAtPoint,
   evaluateStructuralResistance,
   type SocavonRecord,
   type StructuralTestId,
@@ -52,9 +63,6 @@ type WeatherDayWithInamhi = WeatherDayForecast & {
 };
 
 export default function App() {
-  const [activeView, setActiveView] = useState<'zaracay' | 'sueno_bolivar'>(() =>
-    typeof window !== 'undefined' && window.location.hash === '#sueno-bolivar' ? 'sueno_bolivar' : 'zaracay',
-  );
   const [terrain, setTerrain] = useState(() => buildSantoDomingoTerrain());
   const [elevationStatus, setElevationStatus] = useState<'loading' | 'copernicus' | 'offline'>(
     'loading',
@@ -124,9 +132,60 @@ export default function App() {
   const [structureTestMode, setStructureTestMode] = useState<StructuralTestId>('ninguna');
   const [repairedSocavonIds, setRepairedSocavonIds] = useState<string[]>([]);
   const [showSocavones, setShowSocavones] = useState(true);
-  const [showSocavonLabels, setShowSocavonLabels] = useState(false);
+  const [selectedBusMode, setSelectedBusMode] = useState<BusScenarioMode>('colapso_bus');
+  const [busScenario, setBusScenario] = useState<BusSocavonTelemetry>(
+    INITIAL_BUS_SCENARIO_TELEMETRY,
+  );
+  const busScenarioRunSeqRef = useRef(0);
+  const activeBusModeRef = useRef<BusScenarioMode>('colapso_bus');
+  const activeBusSocavonIdRef = useRef<string>(BUS_SCENARIO_TARGET.socavonId);
+  const [busScenarioRunId, setBusScenarioRunId] = useState(0);
   const lastAppliedShowcaseStepRef = useRef<string>('');
   const showcaseFinishedRef = useRef(false);
+
+  const handleStartBusScenario = (mode?: BusScenarioMode, socavonId?: string) => {
+    const chosenMode = mode ?? selectedBusMode;
+    const chosenSocavonId = socavonId ?? BUS_SCENARIO_TARGET.socavonId;
+    activeBusModeRef.current = chosenMode;
+    activeBusSocavonIdRef.current = chosenSocavonId;
+    setSelectedBusMode(chosenMode);
+    unlockEmergencyAlertAudio();
+    setShowSocavones(true);
+    setRepairedSocavonIds((prev) => prev.filter((id) => id !== chosenSocavonId));
+    setAutoTourActive(false);
+    setTourStopInfo(null);
+    setAutoShowcaseActive(false);
+    setAutoShowcasePaused(false);
+    setDockExpanded(false);
+    setActiveModal(null);
+    setAndroidModalOpen(false);
+    setRadarOpen(true);
+    setIntroPhase('active');
+    busScenarioRunSeqRef.current += 1;
+    setBusScenario(evaluateBusSocavonScenario(0, chosenMode, chosenSocavonId));
+    setBusScenarioRunId(busScenarioRunSeqRef.current);
+  };
+
+  const handleStopBusScenario = () => {
+    setBusScenarioRunId(0);
+    setBusScenario(INITIAL_BUS_SCENARIO_TELEMETRY);
+  };
+
+  useEffect(() => {
+    if (busScenarioRunId === 0) return;
+    const startMs = performance.now();
+    const activeMode = activeBusModeRef.current;
+    const activeSocId = activeBusSocavonIdRef.current;
+    const id = window.setInterval(() => {
+      const elapsedSec = (performance.now() - startMs) / 1000;
+      const next = evaluateBusSocavonScenario(elapsedSec, activeMode, activeSocId);
+      setBusScenario(next);
+      if (elapsedSec >= BUS_SCENARIO_TARGET.maxScenarioSec) {
+        window.clearInterval(id);
+      }
+    }, 33);
+    return () => window.clearInterval(id);
+  }, [busScenarioRunId]);
 
   const handleToggleAutoMode = () => {
     setAutoModeEnabled((prev) => {
@@ -170,7 +229,14 @@ export default function App() {
     [terrain.bounds],
   );
   const [isDefaultPoint, setIsDefaultPoint] = useState(true);
-  const [selectedPoint, setSelectedPoint] = useState({
+  const [selectedPoint, setSelectedPoint] = useState<{
+    row: number;
+    col: number;
+    lat: number;
+    lon: number;
+    label: string;
+    worldPos?: [number, number, number];
+  }>({
     row: defaultCell.row,
     col: defaultCell.col,
     lat: ZARACAY_DEFAULT_POINT.lat,
@@ -179,7 +245,6 @@ export default function App() {
   });
 
   const [evacuationPlan, setEvacuationPlan] = useState<EvacuationPlanData | null>(null);
-  const planRequestVersion = useRef(0);
   const [planError, setPlanError] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
 
@@ -380,9 +445,19 @@ export default function App() {
         selectedPoint.row,
         selectedPoint.col,
         SHELTERS,
+      ),
+    [terrain, flood, selectedPoint.row, selectedPoint.col],
+  );
+
+  const selectedPointSocavonDanger = useMemo(
+    () =>
+      detectSocavonDangerAtPoint(
+        selectedPoint.lat,
+        selectedPoint.lon,
+        ZARACAY_SOCAVONES,
         repairedSocavonIds,
       ),
-    [terrain, flood, selectedPoint.row, selectedPoint.col, repairedSocavonIds],
+    [selectedPoint.lat, selectedPoint.lon, repairedSocavonIds],
   );
 
   const handleToggleSound = () => {
@@ -459,19 +534,48 @@ export default function App() {
   const handleSelectCell = (row: number, col: number, focusCamera = false) => {
     const { lat, lon } = gridToLatLon(row, col, terrain.bounds);
     const street = terrain.streetNames[row * terrain.cols + col];
+    const socDanger = detectSocavonDangerAtPoint(lat, lon, ZARACAY_SOCAVONES, repairedSocavonIds);
     setIsDefaultPoint(false);
     setSelectedPoint({
       row,
       col,
       lat,
       lon,
-      label: street ? `${street}` : `Zaracay (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
+      label:
+        socDanger.inDanger && socDanger.socavon
+          ? `PELIGRO · Socavón (${socDanger.socavon.name})`
+          : street
+            ? `${street}`
+            : `Zaracay (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
     });
     if (focusCamera) {
       setAutoTourActive(false);
       setTourStopInfo(null);
       setFocusMarkerTrigger((n) => n + 1);
     }
+    setEvacuationPlan(null);
+    setPlanError(null);
+  };
+
+  const handleSelectSocavonPoint = (socavon: SocavonRecord) => {
+    const clampedLat = Math.max(
+      terrain.bounds.latMin + 0.00005,
+      Math.min(terrain.bounds.latMax - 0.00005, socavon.lat),
+    );
+    const clampedLon = Math.max(
+      terrain.bounds.lonMin + 0.00005,
+      Math.min(terrain.bounds.lonMax - 0.00005, socavon.lon),
+    );
+    const cell = latLonToGrid(clampedLat, clampedLon, terrain.bounds);
+    setIsDefaultPoint(false);
+    setSelectedPoint({
+      row: cell.row,
+      col: cell.col,
+      lat: socavon.lat,
+      lon: socavon.lon,
+      label: `PELIGRO · Socavón (${socavon.name})`,
+      worldPos: socavon.worldPos,
+    });
     setEvacuationPlan(null);
     setPlanError(null);
   };
@@ -499,6 +603,8 @@ export default function App() {
   const startAutoShowcase = (fromBomboli = true) => {
     lastAppliedShowcaseStepRef.current = '';
     showcaseFinishedRef.current = false;
+    setBusScenarioRunId(0);
+    setBusScenario(INITIAL_BUS_SCENARIO_TELEMETRY);
     setActiveModal(null);
     setAndroidModalOpen(false);
     setAutoTourActive(false);
@@ -667,28 +773,18 @@ export default function App() {
   };
 
   const buildInstantEvacuationPlan = (scenarioLabel: string): EvacuationPlanData => {
-    if (!route.targetShelter) {
-      return {
-        urgencyLevel: 'PREVENTIVO',
-        summary: 'No se encontró un recorrido candidato que evite las zonas inundadas y los socavones activos.',
-        steps: ['Consulta una ruta oficial con las autoridades locales.'],
-        climateOutlook: `Escenario: ${scenarioLabel}.`,
-        safetyTip: 'Evita las zonas de exclusión señaladas en el mapa.',
-      };
-    }
     const shelterName = route.targetShelter?.name ?? 'Punto seguro en cota alta';
     const mainStreets =
       route.streetsUsed.length > 0 ? route.streetsUsed.join(' → ') : 'vías altas de Barrio Zaracay';
     const urgencyLevel: EvacuationPlanData['urgencyLevel'] =
       route.startDepthM >= 0.45
         ? 'EVACUACION_INMEDIATA'
-        : route.startInsideSocavon || route.startDepthM >= 0.15 || hydrology.riverRiseM >= 2.2
+        : route.startDepthM >= 0.15 || hydrology.riverRiseM >= 2.2
           ? 'PREVENTIVO'
           : 'ZONA_SEGURA';
 
-    const summary = route.startInsideSocavon
-      ? `Tu punto en ${selectedPoint.label} está dentro de una zona de exclusión por socavón activo. El recorrido candidato inicia alejándose del socavón y continúa hacia ${shelterName} (${route.distanceM} m).`
-      : route.startDepthM >= 0.15
+    const summary =
+      route.startDepthM >= 0.15
         ? `Tu punto en ${selectedPoint.label} registra ${route.startDepthM.toFixed(2)} m de agua en ${scenarioLabel}. Evacúa de inmediato por ${mainStreets} hacia ${shelterName}, a ${route.distanceM} m (${route.walkMinutes} min a pie).`
         : `Tu punto en ${selectedPoint.label} se mantiene en zona seca (${route.startElevationM.toFixed(1)} m s.n.m.) bajo ${scenarioLabel} con crecida de +${hydrology.riverRiseM.toFixed(2)} m en el Río Pove. Si el nivel sube, dirígete por ${mainStreets} hacia ${shelterName} (${route.walkMinutes} min a pie).`;
 
@@ -720,7 +816,6 @@ export default function App() {
   };
 
   const handleGeneratePlan = async () => {
-    const requestVersion = ++planRequestVersion.current;
     setActiveModal('plan');
     setPlanError(null);
 
@@ -733,10 +828,6 @@ export default function App() {
 
     // Show accurate visual evacuation plan immediately on screen (no waiting or Drive required)
     setEvacuationPlan(buildInstantEvacuationPlan(scenarioLabel));
-    if (!route.targetShelter || route.startInsideSocavon) {
-      setIsGenerating(false);
-      return;
-    }
     setIsGenerating(true);
 
     const upcomingSummary = weatherDays
@@ -772,13 +863,13 @@ export default function App() {
         plan?: EvacuationPlanData;
       };
 
-      if (requestVersion === planRequestVersion.current && response.ok && payload.plan) {
+      if (response.ok && payload.plan) {
         setEvacuationPlan(payload.plan);
       }
     } catch {
       // Keep the instant hydrologic evacuation plan displayed cleanly on screen
     } finally {
-      if (requestVersion === planRequestVersion.current) setIsGenerating(false);
+      setIsGenerating(false);
     }
   };
 
@@ -794,7 +885,6 @@ export default function App() {
         weatherDays={weatherDays}
         weatherSource={weatherSource}
         hydrology={hydrology}
-        repairedSocavonIds={repairedSocavonIds}
       />
     );
   }
@@ -847,29 +937,13 @@ export default function App() {
     }
   };
 
-  const handleToggleRepairSocavon = (id: string) => {
-    planRequestVersion.current++;
-    setIsGenerating(false);
-    setEvacuationPlan(null);
-    setRepairedSocavonIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    );
-  };
-
   const handleFocusSocavon = (socavon: SocavonRecord) => {
-    const { row, col } = latLonToGrid(socavon.lat, socavon.lon, terrain.bounds);
-    handleSelectCell(row, col, false);
     setAutoTourActive(false);
     setTourStopInfo(null);
     setShowSocavones(true);
     setFocusSocavonId(socavon.id);
     setFocusSocavonTrigger((n) => n + 1);
   };
-
-  // Keep conditional rendering below every hook so switching scenes never changes hook order.
-  if (activeView === 'sueno_bolivar') {
-    return <SuenoBolivarScene onBack={() => setActiveView('zaracay')} />;
-  }
 
   return (
     <main
@@ -883,12 +957,6 @@ export default function App() {
       data-sound-enabled={soundEnabled ? 'true' : 'false'}
       className="relative w-screen h-screen overflow-hidden bg-slate-900 select-none"
     >
-      <button
-        onClick={() => setActiveView('sueno_bolivar')}
-        className="absolute right-4 top-4 z-20 rounded-full border border-white/20 bg-[#102722]/85 px-4 py-2.5 text-xs font-bold text-white shadow-lg backdrop-blur transition hover:bg-[#24584d] sm:right-6 sm:top-5"
-      >
-        Sueño de Bolívar 3D
-      </button>
       {mapsQuotaExceeded && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
           <span>
@@ -915,8 +983,10 @@ export default function App() {
         useLiveWeatherAtmo={useLiveWeatherAtmo}
         shelters={SHELTERS}
         selectedPoint={selectedPoint}
+        selectedPointSocavonDanger={selectedPointSocavonDanger}
         route={route}
         onSelectCell={(r, c) => handleSelectCell(r, c, true)}
+        onSelectSocavonPoint={handleSelectSocavonPoint}
         cameraPreset={cameraPreset}
         cameraTrigger={cameraTrigger}
         focusPoint={{ row: selectedPoint.row, col: selectedPoint.col }}
@@ -952,9 +1022,10 @@ export default function App() {
         socavones={ZARACAY_SOCAVONES}
         repairedSocavonIds={repairedSocavonIds}
         showSocavones={showSocavones}
-        showSocavonLabels={showSocavonLabels}
+        showSocavonLabels={false}
         focusSocavonId={focusSocavonId}
         focusSocavonTrigger={focusSocavonTrigger}
+        busScenario={busScenario}
       />
 
       {/* Cerro Bombolí Hero Intro Overlay (auto-launches 5-minute guided tour after 7 s idle when enabled) */}
@@ -979,13 +1050,18 @@ export default function App() {
             terrain={terrain}
             shelters={SHELTERS}
             selectedPoint={selectedPoint}
+            selectedPointSocavonDanger={selectedPointSocavonDanger}
             route={route}
             riverRiseM={hydrology.riverRiseM}
             isFloodAlert={isRadarFloodAlert}
             onSelectCell={(r, c) => handleSelectCell(r, c, true)}
             socavones={ZARACAY_SOCAVONES}
             repairedSocavonIds={repairedSocavonIds}
-            onSelectSocavon={handleFocusSocavon}
+            onSelectSocavon={(soc) => {
+              handleSelectSocavonPoint(soc);
+              handleFocusSocavon(soc);
+            }}
+            busScenario={busScenario}
           />
 
           <AutoShowcaseNarrator
@@ -1014,6 +1090,7 @@ export default function App() {
             selectedWeatherDayIdx={selectedWeatherDayIdx}
             isDefaultPoint={isDefaultPoint}
             selectedPoint={selectedPoint}
+            selectedPointSocavonDanger={selectedPointSocavonDanger}
             route={route}
             cameraPreset={cameraPreset}
             autoTourActive={autoTourActive}
@@ -1040,17 +1117,19 @@ export default function App() {
             socavones={ZARACAY_SOCAVONES}
             repairedSocavonIds={repairedSocavonIds}
             showSocavones={showSocavones}
-            showSocavonLabels={showSocavonLabels}
             onToggleShowSocavones={() => setShowSocavones((v) => !v)}
-            onToggleShowSocavonLabels={() => setShowSocavonLabels((v) => !v)}
-            onToggleRepairSocavon={handleToggleRepairSocavon}
             onFocusSocavon={handleFocusSocavon}
+            selectedBusMode={selectedBusMode}
+            activeBusSocavonId={busScenario.active ? busScenario.socavonId : null}
+            onSelectBusMode={setSelectedBusMode}
+            onStartBusScenario={handleStartBusScenario}
             onToggleDock={() => setDockExpanded((v) => !v)}
             onToggleSound={handleToggleSound}
             onToggleAutoTour={handleToggleAutoTour}
             onSelectCameraPreset={handleSelectCameraPreset}
             onOpenBomboliView={() => {
               stopAutoShowcase(false);
+              handleStopBusScenario();
               setAutoTourActive(false);
               setTourStopInfo(null);
               setIntroPhase('bomboli');
@@ -1062,6 +1141,29 @@ export default function App() {
             onOpenModal={(m) => setActiveModal(m)}
             onOpenAndroidApp={() => setAndroidModalOpen(true)}
             onGenerateAndOpenPlan={handleGeneratePlan}
+            onStopBusScenario={handleStopBusScenario}
+            busScenarioActive={busScenario.active}
+          />
+
+          <GtaIphoneAlertWidget
+            conditions={conditions}
+            hydrology={hydrology}
+            route={route}
+            selectedPoint={selectedPoint}
+            selectedPointSocavonDanger={selectedPointSocavonDanger}
+            liveWeather={liveWeather}
+            manualHour={manualHour}
+            containmentStage={activeContainmentStage}
+            soundEnabled={soundEnabled}
+            focusSocavonId={focusSocavonId}
+            repairedSocavonIds={repairedSocavonIds}
+            socavones={ZARACAY_SOCAVONES}
+            busScenario={busScenario}
+            onStartBusScenario={handleStartBusScenario}
+            onStopBusScenario={handleStopBusScenario}
+            onOpenAndroidApp={() => setAndroidModalOpen(true)}
+            onGenerateAndOpenPlan={handleGeneratePlan}
+            onSelectCameraPreset={handleSelectCameraPreset}
           />
         </>
       )}
@@ -1101,7 +1203,6 @@ export default function App() {
         weatherSource={weatherSource}
         hydrology={hydrology}
         demoTab={activeShowcaseMobileTab}
-        repairedSocavonIds={repairedSocavonIds}
         demoSeverity={activeShowcaseMobileSeverity}
         narratorDockedLeft={autoShowcaseActive}
       />

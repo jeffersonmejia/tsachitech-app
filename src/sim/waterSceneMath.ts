@@ -576,9 +576,9 @@ export function buildUrbanBuildingsList(
 export function computeWaterFlowParams(riverRiseM: number): WaterFlowParams {
   const floodNorm = Math.max(0, Math.min(1, (riverRiseM - 0.4) / 3.4));
   return {
-    flowSpeed: Number((0.78 + floodNorm * 2.18).toFixed(3)),
-    waveAmp: Number((0.55 + floodNorm * 1.65).toFixed(3)),
-    foamIntensity: Number((0.35 + floodNorm * 0.82).toFixed(3)),
+    flowSpeed: Number((0.68 + floodNorm * 1.24).toFixed(3)),
+    waveAmp: Number((0.46 + floodNorm * 0.72).toFixed(3)),
+    foamIntensity: Number((0.24 + floodNorm * 0.62).toFixed(3)),
     floodNorm: Number(floodNorm.toFixed(3)),
   };
 }
@@ -625,14 +625,24 @@ export function clampCameraAboveGround(
 }
 
 /**
- * Clamps OrbitControls target inside Barrio Zaracay boundaries so panning cannot fly under or off-world.
+ * Clamps OrbitControls target inside Barrio Zaracay boundaries (or the wider Santo Domingo
+ * metro basin including Cerro Bombolí and Redondel Sueño de Bolívar when `extendedMetro` is true)
+ * so panning cannot fly under or off-world.
  */
 export function clampTargetToCorridor(
   x: number,
   y: number,
   z: number,
   groundY: number,
+  extendedMetro = false,
 ): { x: number; y: number; z: number } {
+  if (extendedMetro) {
+    return {
+      x: Math.max(-94.0, Math.min(24.0, x)),
+      y: Math.max(groundY + 0.15, Math.min(groundY + 18.0, y)),
+      z: Math.max(-36.0, Math.min(24.0, z)),
+    };
+  }
   return {
     x: Math.max(-15.5, Math.min(15.5, x)),
     y: Math.max(groundY + 0.15, Math.min(groundY + 6.5, y)),

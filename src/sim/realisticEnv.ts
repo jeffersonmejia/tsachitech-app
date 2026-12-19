@@ -346,6 +346,8 @@ export function createSoftContactShadowTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return releaseCanvasAfterGpuUpload(tex);
 }

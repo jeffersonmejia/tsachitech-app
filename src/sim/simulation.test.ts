@@ -9,8 +9,13 @@ import {
 import {
   REPAIR_MATERIALS,
   ZARACAY_SOCAVONES,
+  detectSocavonDangerAtPoint,
   evaluateStructuralResistance,
 } from '../data/socavonesAndMaterials';
+import {
+  SOCAVON_SCENARIO_CORRIDORS,
+  evaluateBusSocavonScenario,
+} from './busSocavonScenario';
 import {
   buildUrbanBuildingsList,
   clampCameraAboveGround,
@@ -1060,16 +1065,45 @@ test('5-minute automatic showcase script totals exact 300s with progressive 5-st
 test('Mapped Zaracay sinkholes, local/imported repair materials, and structural resistance evaluator are realistic and valid', () => {
   assert.ok(ZARACAY_SOCAVONES.length >= 5, 'Must map at least 5 documented sinkholes in Zaracay / Río Pove');
   for (const s of ZARACAY_SOCAVONES) {
-    assert.ok(
-      s.lat >= CORRIDOR_BOUNDS.latMin && s.lat <= CORRIDOR_BOUNDS.latMax,
-      `Sinkhole ${s.id} lat ${s.lat} out of corridor bounds`,
-    );
-    assert.ok(
-      s.lon >= CORRIDOR_BOUNDS.lonMin && s.lon <= CORRIDOR_BOUNDS.lonMax,
-      `Sinkhole ${s.id} lon ${s.lon} out of corridor bounds`,
-    );
+    if (s.isMetroExternal) {
+      assert.ok(Array.isArray(s.worldPos) && s.worldPos.length === 3, `External sinkhole ${s.id} must define worldPos`);
+    } else {
+      assert.ok(
+        s.lat >= CORRIDOR_BOUNDS.latMin && s.lat <= CORRIDOR_BOUNDS.latMax,
+        `Sinkhole ${s.id} lat ${s.lat} out of corridor bounds`,
+      );
+      assert.ok(
+        s.lon >= CORRIDOR_BOUNDS.lonMin && s.lon <= CORRIDOR_BOUNDS.lonMax,
+        `Sinkhole ${s.id} lon ${s.lon} out of corridor bounds`,
+      );
+    }
     assert.ok(s.recommendedMaterialIds.length > 0, `Sinkhole ${s.id} must recommend repair materials`);
   }
+
+  // Point-click danger detection on both Zaracay and Redondel Sueño de Bolívar socavones
+  const suenoSoc = ZARACAY_SOCAVONES.find((s) => s.id === 'socavon_sueno_bolivar');
+  assert.ok(suenoSoc, 'Must include Redondel Sueño de Bolívar (Flota Imbabura) sinkhole');
+  const hitSueno = detectSocavonDangerAtPoint(suenoSoc.lat, suenoSoc.lon, ZARACAY_SOCAVONES, []);
+  assert.equal(hitSueno.inDanger, true);
+  assert.equal(hitSueno.socavon?.id, 'socavon_sueno_bolivar');
+
+  const hit29Mayo = detectSocavonDangerAtPoint(-0.25398, -79.16838, ZARACAY_SOCAVONES, []);
+  assert.equal(hit29Mayo.inDanger, true);
+  assert.equal(hit29Mayo.socavon?.id, 'socavon_29_de_mayo');
+
+  // Repaired sinkholes should not trigger danger
+  const hitRepaired = detectSocavonDangerAtPoint(-0.25398, -79.16838, ZARACAY_SOCAVONES, ['socavon_29_de_mayo']);
+  assert.equal(hitRepaired.inDanger, false);
+
+  // Redondel Sueño de Bolívar Flota Imbabura corridor produces valid world coordinates & collapse kinematics
+  const suenoCorridor = SOCAVON_SCENARIO_CORRIDORS.socavon_sueno_bolivar;
+  assert.ok(suenoCorridor?.worldStart && suenoCorridor?.worldHole);
+  const collapseStart = evaluateBusSocavonScenario(0.5, 'colapso_bus', 'socavon_sueno_bolivar');
+  assert.equal(collapseStart.holeFormation01, 0);
+  const collapseEnd = evaluateBusSocavonScenario(5.0, 'colapso_bus', 'socavon_sueno_bolivar');
+  assert.equal(collapseEnd.phase, 'fallen_in_hole');
+  assert.equal(collapseEnd.holeFormation01, 1);
+  assert.ok(collapseEnd.worldHole && collapseEnd.corridorFrac > 0.9);
 
   const locals = REPAIR_MATERIALS.filter((m) => m.origin === 'local');
   const imported = REPAIR_MATERIALS.filter((m) => m.origin === 'importado');
@@ -1180,9 +1214,148 @@ test('Integral 5-stage containment prevents Río Pove overflow even under El Ni�
   assert.equal(isSantoDomingoBusOperatingHour(22.5), false);
 });
 
+test('All 3 bus-vs-socavón scenarios (millimeter rear-axle collapse, 1 km early alert, 350 m preventive braking) and two-way bus lane separation behave deterministically', async () => {
+  const { BUS_SCENARIO_TARGET, SCENARIO_BUS_WHEELBASE, evaluateBusSocavonScenario } = await import('./busSocavonScenario');
+  const { LANE_SEPARATION } = await import('./trafficSim');
 
+  // 0. Dedicated two-way directional lanes must separate opposing buses by >= 0.54 units (> 2x bus width)
+  assert.ok(
+    LANE_SEPARATION * 2 >= 0.54,
+    `Opposing directional lanes must stay strictly separated, got ${(LANE_SEPARATION * 2).toFixed(2)}`,
+  );
 
+  // 1. Escenario 1: colapso_bus — intact road until front wheels hit slab edge, millimeter fracture, rear-axle-pivoted plunge & settle
+  const c0 = evaluateBusSocavonScenario(0.5, 'colapso_bus', 'socavon_29_de_mayo');
+  assert.equal(c0.phase, 'approaching');
+  assert.equal(c0.holeFormation01, 0, 'Road must be 100% intact (no sinkhole) before bus arrives');
+  assert.equal(c0.hideBarricades, true);
+  assert.equal(c0.alertTriggered, false);
+  assert.equal(c0.busPitchRad, 0);
+  assert.equal(c0.busDropY, 0);
 
+  const cCrack = evaluateBusSocavonScenario(2.75, 'colapso_bus', 'socavon_29_de_mayo');
+  assert.equal(cCrack.phase, 'collapsing');
+  assert.ok(cCrack.holeFormation01 > 0.05 && cCrack.holeFormation01 < 0.4, 'Front wheels must initiate millimeter fractures');
 
+  const cPlunge = evaluateBusSocavonScenario(3.65, 'colapso_bus', 'socavon_29_de_mayo');
+  assert.equal(cPlunge.phase, 'collapsing');
+  assert.equal(cPlunge.alertTriggered, true);
+  assert.ok(cPlunge.busPitchRad > 0.25 && cPlunge.busDropY < -0.05, 'Bus nose must plunge under gravity into hollow pit');
 
+  const cEnd = evaluateBusSocavonScenario(5.0, 'colapso_bus', 'socavon_29_de_mayo');
+  assert.equal(cEnd.phase, 'fallen_in_hole');
+  assert.equal(cEnd.holeFormation01, 1);
+  assert.equal(cEnd.speedKmh, 0);
+  const expectedRearAnchoredDrop = -0.5 * SCENARIO_BUS_WHEELBASE * Math.sin(cEnd.busPitchRad) - 0.018;
+  assert.ok(
+    Math.abs(cEnd.busDropY - expectedRearAnchoredDrop) < 0.002,
+    `Rear-axle-anchored drop must stay accurate to < 2 mm, got ${cEnd.busDropY} vs ${expectedRearAnchoredDrop.toFixed(4)}`,
+  );
 
+  // 2. Escenario 2: alerta_1km — early warning right at 1.0 km (never close to the rim!) -> smooth safe stop at 42 m
+  const kPre = evaluateBusSocavonScenario(0.5, 'alerta_1km', 'socavon_puente_toachi');
+  assert.equal(kPre.phase, 'approaching');
+  assert.equal(kPre.alertTriggered, false);
+  assert.ok(kPre.distanceToHoleM > 1000);
+
+  const kAlert = evaluateBusSocavonScenario(1.05, 'alerta_1km', 'socavon_puente_toachi');
+  assert.equal(kAlert.phase, 'alert_braking');
+  assert.equal(kAlert.alertTriggered, true);
+  assert.ok(
+    kAlert.distanceToHoleM >= 940 && kAlert.distanceToHoleM <= 1000,
+    `Expected early 1 km warning around ~1000 m, got ${kAlert.distanceToHoleM} m`,
+  );
+
+  const kStop = evaluateBusSocavonScenario(6.2, 'alerta_1km', 'socavon_puente_toachi');
+  assert.equal(kStop.phase, 'stopped_safe');
+  assert.equal(kStop.speedKmh, 0);
+  assert.ok(kStop.distanceToHoleM >= 40, `Expected wide safe buffer >= 40 m, got ${kStop.distanceToHoleM} m`);
+
+  // 3. Escenario 3: frenado_preventivo — early warning at 350 m (not dangerously close!) -> safe stop at 18.5 m
+  const pPre = evaluateBusSocavonScenario(BUS_SCENARIO_TARGET.alertTriggerSec - 0.15, 'frenado_preventivo');
+  assert.equal(pPre.phase, 'approaching');
+  assert.equal(pPre.alertTriggered, false);
+
+  const pAlert = evaluateBusSocavonScenario(BUS_SCENARIO_TARGET.alertTriggerSec + 0.05, 'frenado_preventivo');
+  assert.equal(pAlert.phase, 'alert_braking');
+  assert.equal(pAlert.alertTriggered, true);
+  assert.ok(pAlert.distanceToHoleM >= 330, `Expected early preventive alert ~350 m away, got ${pAlert.distanceToHoleM} m`);
+
+  const pMid = evaluateBusSocavonScenario(4.0, 'frenado_preventivo');
+  assert.equal(pMid.phase, 'alert_braking');
+  assert.ok(pMid.speedKmh < pAlert.speedKmh && pMid.speedKmh > 0);
+
+  const pStop = evaluateBusSocavonScenario(BUS_SCENARIO_TARGET.fullStopSec + 0.2, 'frenado_preventivo');
+  assert.equal(pStop.phase, 'stopped_safe');
+  assert.equal(pStop.speedKmh, 0);
+  assert.ok(pStop.distanceToHoleM >= 15 && pStop.distanceToHoleM <= 22);
+  assert.equal(pStop.progress01, 1);
+});
+
+test('Redondel Sueño de Bolívar georeferenced placement, extended metro camera bounds, and ResourcePool memory pooling work accurately', async () => {
+  const {
+    METRO_BACKDROP_UNITS_PER_KM,
+    SUENO_BOLIVAR_BASE_Y,
+    SUENO_BOLIVAR_CAMERA_POSE,
+    SUENO_BOLIVAR_GEO_METRICS,
+    SUENO_BOLIVAR_X,
+    SUENO_BOLIVAR_Z,
+  } = await import('./suenoBolivarBuilder');
+  const { ResourcePool } = await import('./webglMemory');
+  const { sanitizeCameraGoal } = await import('./cameraTour');
+  const THREE = await import('three');
+
+  // 1. Real geographic distances: ~3.48 km W of Zaracay and ~0.92 km SSW of Cerro Bombolí
+  assert.ok(
+    SUENO_BOLIVAR_GEO_METRICS.realDistanceFromZaracayKm >= 3.35 &&
+      SUENO_BOLIVAR_GEO_METRICS.realDistanceFromZaracayKm <= 3.6,
+    `Expected Sueño de Bolívar ~3.48 km from Zaracay, got ${SUENO_BOLIVAR_GEO_METRICS.realDistanceFromZaracayKm} km`,
+  );
+  assert.ok(
+    SUENO_BOLIVAR_GEO_METRICS.realDistanceFromBomboliKm >= 0.85 &&
+      SUENO_BOLIVAR_GEO_METRICS.realDistanceFromBomboliKm <= 1.0,
+    `Expected Sueño de Bolívar ~0.92 km from Cerro Bombolí, got ${SUENO_BOLIVAR_GEO_METRICS.realDistanceFromBomboliKm} km`,
+  );
+
+  // 2. Scaled 3D world placement matches the exact 21.78 units/km backdrop ratio of Cerro Bombolí
+  const scaledFromZaracayKm =
+    SUENO_BOLIVAR_GEO_METRICS.worldDistanceFromZaracay / METRO_BACKDROP_UNITS_PER_KM;
+  const scaledFromBomboliKm =
+    SUENO_BOLIVAR_GEO_METRICS.worldDistanceFromBomboli / METRO_BACKDROP_UNITS_PER_KM;
+  assert.ok(
+    Math.abs(scaledFromZaracayKm - SUENO_BOLIVAR_GEO_METRICS.realDistanceFromZaracayKm) < 0.08,
+    `Scaled world distance from Zaracay (${scaledFromZaracayKm.toFixed(2)} km) must match real distance (${SUENO_BOLIVAR_GEO_METRICS.realDistanceFromZaracayKm} km)`,
+  );
+  assert.ok(
+    Math.abs(scaledFromBomboliKm - SUENO_BOLIVAR_GEO_METRICS.realDistanceFromBomboliKm) < 0.08,
+    `Scaled world distance from Bombolí (${scaledFromBomboliKm.toFixed(2)} km) must match real distance (${SUENO_BOLIVAR_GEO_METRICS.realDistanceFromBomboliKm} km)`,
+  );
+
+  // 3. Extended metro camera sanitization preserves Redondel Sueño de Bolívar target without snapping back to Zaracay
+  const goal = sanitizeCameraGoal(
+    SUENO_BOLIVAR_CAMERA_POSE.pos,
+    SUENO_BOLIVAR_CAMERA_POSE.target,
+    () => SUENO_BOLIVAR_BASE_Y,
+    1.25,
+    2.6,
+    true,
+  );
+  assert.ok(
+    Math.abs(goal.target.x - SUENO_BOLIVAR_X) < 0.01 &&
+      Math.abs(goal.target.z - SUENO_BOLIVAR_Z) < 0.01,
+    `Sueño de Bolívar camera target must remain at (${SUENO_BOLIVAR_X}, ${SUENO_BOLIVAR_Z}), got (${goal.target.x}, ${goal.target.z})`,
+  );
+
+  // 4. ResourcePool caches shared geometries/materials without cloning and cleanly disposes all entries
+  const pool = new ResourcePool();
+  const g1 = pool.getGeometry('unit_box', () => new THREE.BoxGeometry(1, 1, 1));
+  const g2 = pool.getGeometry('unit_box', () => new THREE.BoxGeometry(2, 2, 2));
+  const m1 = pool.getMaterial('matte_gray', () => new THREE.MeshStandardMaterial({ color: 0x888888 }));
+  const m2 = pool.getMaterial('matte_gray', () => new THREE.MeshStandardMaterial({ color: 0x111111 }));
+  assert.equal(g1, g2, 'ResourcePool must return identical cached BufferGeometry reference');
+  assert.equal(m1, m2, 'ResourcePool must return identical cached Material reference');
+  assert.equal(g1.userData.sharedResource, true);
+  assert.deepEqual(pool.stats(), { geometries: 1, materials: 1 });
+  pool.disposeAll();
+  assert.deepEqual(pool.stats(), { geometries: 0, materials: 0 });
+});

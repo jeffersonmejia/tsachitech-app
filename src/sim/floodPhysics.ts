@@ -263,7 +263,6 @@ export function stepProgressiveConditions(
     next: {
       scenarioId: target.scenarioId,
       rain24hMm: settled ? target.rain24hMm : rain24hMm,
-      hourlyRainfallMm: target.hourlyRainfallMm,
       soilSaturationPct: settled ? target.soilSaturationPct : soilSaturationPct,
       culvertBlockagePct: settled ? target.culvertBlockagePct : culvertBlockagePct,
       upstreamInflowPct: settled ? target.upstreamInflowPct : upstreamInflowPct,

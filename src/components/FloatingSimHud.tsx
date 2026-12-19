@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
+  Bus,
   Check,
   ChevronDown,
   ChevronUp,
@@ -49,23 +50,47 @@ import {
 } from '../sim/inamhi';
 import { FloodSimulationResult } from '../sim/hydrology';
 import { EvacuationRouteResult } from '../sim/routing';
-import { getSocavonSafetyRadiusM } from '../sim/socavonRouting';
 import { CameraPresetId } from './TerrainViewport3D';
 import { ContainmentStage } from '../sim/poveContainmentBuilder';
 import {
   MaterialOrigin,
   REPAIR_MATERIALS,
   STRUCTURAL_TEST_SPECS,
+  SocavonPointDanger,
   SocavonRecord,
   StructuralEvaluationResult,
   StructuralTestId,
 } from '../data/socavonesAndMaterials';
+import type { BusScenarioMode } from '../sim/busSocavonScenario';
+
+const BUS_SCENARIO_OPTIONS: Array<{
+  id: BusScenarioMode;
+  label: string;
+  desc: string;
+}> = [
+  {
+    id: 'colapso_bus',
+    label: '1. Colapso',
+    desc: 'Caso real Flota Imbabura (Disco 34 · IAA-2586): la calzada cede al milímetro al pasar el bus y cae de nariz.',
+  },
+  {
+    id: 'alerta_1km',
+    label: '2. A 1 km',
+    desc: 'Alerta temprana en el iPhone a 1 km para detener a Flota Imbabura con holgura.',
+  },
+  {
+    id: 'frenado_preventivo',
+    label: '3. A 350 m',
+    desc: 'Aviso preventivo a 350 m del socavón y frenado seguro antes del borde.',
+  },
+];
 
 export type ActiveModalId = 'clima' | 'plan' | 'info' | null;
 type DockTabId = 'simular' | 'obras' | 'socavones' | 'ruta';
 
 const CAMERA_OPTIONS: { id: CameraPresetId; label: string; Icon: typeof Eye }[] = [
   { id: 'rio_pove', label: 'Río Pove', Icon: Waves },
+  { id: 'sueno_bolivar', label: 'Sueño de Bolívar', Icon: Landmark },
   { id: 'panoramica', label: 'Panorámica', Icon: Eye },
   { id: 'zaracay', label: 'Parque Zaracay', Icon: Landmark },
   { id: 'municipio', label: 'Municipio', Icon: Building2 },
@@ -113,6 +138,7 @@ interface FloatingSimHudProps {
   selectedWeatherDayIdx: number | null;
   isDefaultPoint: boolean;
   selectedPoint: { row: number; col: number; label: string };
+  selectedPointSocavonDanger?: SocavonPointDanger;
   route: EvacuationRouteResult;
   cameraPreset: CameraPresetId;
   autoTourActive: boolean;
@@ -145,11 +171,14 @@ interface FloatingSimHudProps {
   socavones: SocavonRecord[];
   repairedSocavonIds: string[];
   showSocavones: boolean;
-  showSocavonLabels: boolean;
   onToggleShowSocavones: () => void;
-  onToggleShowSocavonLabels: () => void;
-  onToggleRepairSocavon: (id: string) => void;
   onFocusSocavon: (socavon: SocavonRecord) => void;
+  selectedBusMode: BusScenarioMode;
+  activeBusSocavonId?: string | null;
+  onSelectBusMode: (mode: BusScenarioMode) => void;
+  onStartBusScenario: (mode?: BusScenarioMode, socavonId?: string) => void;
+  onStopBusScenario?: () => void;
+  busScenarioActive?: boolean;
 }
 
 export function FloatingSimHud({
@@ -162,6 +191,7 @@ export function FloatingSimHud({
   selectedWeatherDayIdx,
   isDefaultPoint,
   selectedPoint,
+  selectedPointSocavonDanger,
   route,
   cameraPreset,
   autoTourActive,
@@ -194,13 +224,15 @@ export function FloatingSimHud({
   socavones,
   repairedSocavonIds,
   showSocavones,
-  showSocavonLabels,
   onToggleShowSocavones,
-  onToggleShowSocavonLabels,
-  onToggleRepairSocavon,
   onFocusSocavon,
+  selectedBusMode,
+  activeBusSocavonId = null,
+  onSelectBusMode,
+  onStartBusScenario,
+  onStopBusScenario,
+  busScenarioActive = false,
 }: FloatingSimHudProps) {
-  const [islandExpanded, setIslandExpanded] = useState(false);
   const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
   const [dockTab, setDockTab] = useState<DockTabId>('simular');
   const [socavonSubTab, setSocavonSubTab] = useState<'puntos' | 'materiales'>('puntos');
@@ -208,40 +240,17 @@ export function FloatingSimHud({
   const [materialOriginFilter, setMaterialOriginFilter] = useState<MaterialOrigin>('local');
   const [filterBySocavon, setFilterBySocavon] = useState(false);
 
-  const islandRef = useRef<HTMLDivElement | null>(null);
-  const hoverCloseTimerRef = useRef<number | null>(null);
-
-  const openIsland = () => {
-    if (hoverCloseTimerRef.current !== null) {
-      window.clearTimeout(hoverCloseTimerRef.current);
-      hoverCloseTimerRef.current = null;
-    }
-    setIslandExpanded(true);
-  };
-
-  const scheduleCloseIsland = () => {
-    if (hoverCloseTimerRef.current !== null) {
-      window.clearTimeout(hoverCloseTimerRef.current);
-    }
-    hoverCloseTimerRef.current = window.setTimeout(() => {
-      setIslandExpanded(false);
-      setCameraMenuOpen(false);
-    }, 180);
-  };
+  const bottomBarRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const onDocPointerDown = (ev: PointerEvent) => {
-      if (islandRef.current && !islandRef.current.contains(ev.target as Node)) {
+      if (bottomBarRef.current && !bottomBarRef.current.contains(ev.target as Node)) {
         setCameraMenuOpen(false);
-        setIslandExpanded(false);
       }
     };
     document.addEventListener('pointerdown', onDocPointerDown);
     return () => {
       document.removeEventListener('pointerdown', onDocPointerDown);
-      if (hoverCloseTimerRef.current !== null) {
-        window.clearTimeout(hoverCloseTimerRef.current);
-      }
     };
   }, []);
 
@@ -270,165 +279,50 @@ export function FloatingSimHud({
 
   const statusTone =
     structuralEval.status === 'falla'
-      ? 'text-rose-700 bg-rose-50 border-rose-200'
+      ? 'text-rose-200 bg-rose-950/65 border-rose-500/35'
       : structuralEval.status === 'fisurado'
-        ? 'text-amber-800 bg-amber-50 border-amber-200'
-        : 'text-emerald-800 bg-emerald-50 border-emerald-200';
+        ? 'text-amber-200 bg-amber-950/65 border-amber-500/35'
+        : 'text-emerald-200 bg-emerald-950/65 border-emerald-500/35';
 
   const riskTone =
     hydrology.inamhi.level === 'critico' || hydrology.inamhi.level === 'muy_alto'
-      ? 'text-rose-700'
+      ? 'text-rose-400'
       : hydrology.inamhi.level === 'alto'
-        ? 'text-amber-700'
-        : 'text-emerald-700';
+        ? 'text-amber-400'
+        : 'text-emerald-400';
 
   return (
     <>
-      {/* TOP DYNAMIC ISLAND: Pure black capsule expanding smoothly on hover — zero duplication with bottom Controles */}
-      <header className="pointer-events-none fixed top-3 inset-x-0 z-30 flex flex-col items-center px-3">
-        <div
-          ref={islandRef}
-          onMouseEnter={openIsland}
-          onMouseLeave={scheduleCloseIsland}
-          className="pointer-events-auto relative flex flex-col items-center"
-        >
-          <div
-            onClick={() => setIslandExpanded((v) => !v)}
-            className={`flex items-center bg-[#090B10] text-white border border-white/12 rounded-full shadow-[0_14px_34px_-8px_rgba(0,0,0,0.62)] transition-all duration-300 ease-out cursor-pointer ${
-              islandExpanded ? 'px-3.5 py-1.5 gap-2' : 'px-4 py-1.5 gap-2'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[12.5px] font-semibold tracking-tight text-white whitespace-nowrap">
-                Barrio Zaracay
-              </span>
-              <span className="text-white/35 text-[11px]" aria-hidden="true">
-                ·
-              </span>
-              <span className="text-[11.5px] text-white/75 whitespace-nowrap">Río Pove</span>
+      {/* ZERO TOP CONTROLS: Minimalist Pitch-Black Bottom Bar + Upward Popovers */}
+      <aside
+        aria-label="Controles del simulador"
+        className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 max-w-[calc(100vw-2rem)]"
+      >
+        <div ref={bottomBarRef} className="pointer-events-none flex flex-col items-center gap-2">
+          {/* Subtle Auto-Tour Stop Caption directly above bottom bar */}
+          {autoTourActive && tourStopInfo && !cameraMenuOpen && !dockExpanded && (
+            <div className="pointer-events-auto px-3 py-1 rounded-full bg-[#090B10]/94 text-white border border-white/12 text-[10.5px] flex items-center gap-2 shadow-lg">
+              <span className="font-semibold">{tourStopInfo.label}</span>
+              <span className="text-white/35">·</span>
+              <span className="text-white/65 truncate max-w-[220px]">{tourStopInfo.subtitle}</span>
             </div>
+          )}
 
-            {islandExpanded && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="flex items-center gap-1 pl-2 ml-1 border-l border-white/15"
-              >
-                {/* Camera Presets */}
-                <button
-                  type="button"
-                  onClick={() => setCameraMenuOpen((v) => !v)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                    cameraMenuOpen
-                      ? 'bg-white text-slate-950'
-                      : 'text-white/85 hover:bg-white/12 hover:text-white'
-                  }`}
-                >
-                  <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">{activeCameraLabel}</span>
-                  <ChevronDown className="w-3 h-3 opacity-70" aria-hidden="true" />
-                </button>
-
-                {/* 5-min Automatic Presentation */}
-                {onToggleAutoShowcase && (
-                  <button
-                    type="button"
-                    onClick={onToggleAutoShowcase}
-                    title="Presentación automática de 5 minutos"
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                      autoShowcaseActive
-                        ? 'bg-sky-500 text-white'
-                        : 'text-white/85 hover:bg-white/12 hover:text-white'
-                    }`}
-                  >
-                    {autoShowcaseActive ? (
-                      <Square className="w-3 h-3 fill-current" aria-hidden="true" />
-                    ) : (
-                      <Play className="w-3 h-3 fill-current" aria-hidden="true" />
-                    )}
-                    <span className="hidden md:inline">
-                      {autoShowcaseActive ? 'Detener' : 'Presentar'}
-                    </span>
-                  </button>
-                )}
-
-                {/* Orbit Auto-Tour */}
-                <button
-                  type="button"
-                  onClick={onToggleAutoTour}
-                  title="Recorrido orbital 3D"
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                    autoTourActive
-                      ? 'bg-emerald-500 text-white'
-                      : 'text-white/85 hover:bg-white/12 hover:text-white'
-                  }`}
-                >
-                  <Compass className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden lg:inline">Tour</span>
-                </button>
-
-                {/* Mobile PWA & QR */}
-                <button
-                  type="button"
-                  onClick={onOpenAndroidApp}
-                  title="App móvil ciudadana y QR"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium text-white/85 hover:bg-white/12 hover:text-white transition-colors cursor-pointer"
-                >
-                  <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden lg:inline">App</span>
-                </button>
-
-                {/* Sound Toggle */}
-                <button
-                  type="button"
-                  onClick={onToggleSound}
-                  title={soundEnabled ? 'Silenciar audio ambiental' : 'Activar audio ambiental'}
-                  aria-label={soundEnabled ? 'Silenciar audio' : 'Activar audio'}
-                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
-                    soundEnabled
-                      ? 'bg-white/18 text-white'
-                      : 'text-white/75 hover:bg-white/12 hover:text-white'
-                  }`}
-                >
-                  {soundEnabled ? (
-                    <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  ) : (
-                    <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
-                  )}
-                </button>
-
-                {/* Guide / Technical Info */}
-                <button
-                  type="button"
-                  onClick={() => onOpenModal('info')}
-                  title="Guía técnica y fuentes"
-                  aria-label="Información técnica"
-                  className="p-1.5 rounded-full text-white/75 hover:bg-white/12 hover:text-white transition-colors cursor-pointer"
-                >
-                  <Info className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Camera Views Popover anchored under Dynamic Island */}
-          {islandExpanded && cameraMenuOpen && (
-            <div
-              onMouseEnter={openIsland}
-              className="mt-2 w-[264px] bg-[#0B0E14]/96 text-white border border-white/12 rounded-2xl p-2 shadow-[0_20px_48px_-10px_rgba(0,0,0,0.68)]"
-            >
+          {/* Camera Views Popover opening UPWARD (Minimalist Black) */}
+          {cameraMenuOpen && !dockExpanded && (
+            <div className="pointer-events-auto w-[260px] bg-[#090B10]/96 text-white border border-white/12 rounded-2xl p-2 shadow-[0_22px_52px_-12px_rgba(0,0,0,0.82)]">
               <div className="px-2 pb-1.5 mb-1 border-b border-white/10 flex items-center justify-between">
-                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-white/55">
-                  Vistas de cámara
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                  Vistas
                 </span>
                 {onOpenBomboliView && (
                   <button
                     type="button"
                     onClick={() => {
                       setCameraMenuOpen(false);
-                      setIslandExpanded(false);
                       onOpenBomboliView();
                     }}
-                    className="text-[10.5px] font-medium text-sky-400 hover:text-sky-300 cursor-pointer"
+                    className="text-[10px] font-medium text-white/75 hover:text-white cursor-pointer"
                   >
                     Cerro Bombolí
                   </button>
@@ -445,13 +339,13 @@ export function FloatingSimHud({
                         onSelectCameraPreset(id);
                         setCameraMenuOpen(false);
                       }}
-                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11.5px] font-medium text-left transition-colors cursor-pointer ${
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium text-left transition-colors cursor-pointer ${
                         active
-                          ? 'bg-white text-slate-950'
-                          : 'text-white/80 hover:bg-white/10 hover:text-white'
+                          ? 'bg-white/16 text-white border border-white/20'
+                          : 'text-white/65 hover:bg-white/[0.07] hover:text-white border border-transparent'
                       }`}
                     >
-                      <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <Icon className="w-3.5 h-3.5 shrink-0 opacity-80" aria-hidden="true" />
                       <span className="truncate">{label}</span>
                     </button>
                   );
@@ -460,368 +354,194 @@ export function FloatingSimHud({
             </div>
           )}
 
-          {/* Subtle Auto-Tour Stop Caption */}
-          {autoTourActive && tourStopInfo && !cameraMenuOpen && (
-            <div className="mt-2 px-3.5 py-1.5 rounded-full bg-[#090B10]/90 text-white border border-white/10 text-[11px] flex items-center gap-2 shadow-lg">
-              <span className="font-semibold">{tourStopInfo.label}</span>
-              <span className="text-white/40">·</span>
-              <span className="text-white/75 truncate max-w-[240px]">{tourStopInfo.subtitle}</span>
-            </div>
-          )}
-        </div>
-      </header>
-
-      {/* BOTTOM-RIGHT UNIFIED WHITE CONTROLES DRAWER (Collapsed by default, compact, well-sectioned) */}
-      <aside
-        aria-label="Controles del simulador"
-        className="pointer-events-none fixed right-4 bottom-4 z-30 flex flex-col items-end"
-      >
-        {!dockExpanded ? (
-          <button
-            type="button"
-            onClick={onToggleDock}
-            aria-expanded={false}
-            className="pointer-events-auto inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-white/95 hover:bg-white text-slate-900 border border-slate-200/90 shadow-[0_14px_32px_-8px_rgba(15,23,42,0.28)] transition-all duration-150 active:scale-[0.98] cursor-pointer"
-          >
-            <SlidersHorizontal className="w-4 h-4 text-slate-700" aria-hidden="true" />
-            <span className="text-[12.5px] font-semibold tracking-tight">Controles</span>
-            <span className="text-[11px] font-mono text-slate-500 border-l border-slate-200 pl-2">
-              +{hydrology.riverRiseM.toFixed(1)}m · {formatHourClock(activeHour)}
-            </span>
-            <ChevronUp className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-          </button>
-        ) : (
-          <div className="pointer-events-auto w-[min(368px,calc(100vw-2rem))] bg-white/96 text-slate-900 border border-slate-200/90 rounded-2xl shadow-[0_22px_54px_-14px_rgba(15,23,42,0.34)] overflow-hidden flex flex-col">
-            {/* Compact Header */}
-            <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-slate-100">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-[12.5px] font-semibold text-slate-900">Controles</span>
-                <span className="text-[11px] text-slate-400">·</span>
-                <span className={`text-[11px] font-semibold truncate ${riskTone}`}>
-                  {hydrology.inamhi.label}
-                </span>
+          {/* Minimalist Pitch-Black Controles Drawer opening UPWARD */}
+          {dockExpanded && (
+            <div className="pointer-events-auto w-[min(348px,calc(100vw-2rem))] bg-[#090B10]/96 text-white border border-white/12 rounded-2xl shadow-[0_24px_58px_-14px_rgba(0,0,0,0.86)] overflow-hidden flex flex-col">
+              {/* Minimalist Header */}
+              <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/10">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[12px] font-semibold tracking-tight text-white">
+                    Controles
+                  </span>
+                  <span className="text-white/25 text-[10px]">·</span>
+                  <span className={`text-[11px] font-medium truncate ${riskTone}`}>
+                    {hydrology.inamhi.label}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onToggleDock}
+                  aria-label="Contraer controles"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-medium text-white/55 hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={onToggleDock}
-                aria-label="Contraer controles"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+
+              {/* Minimalist 4-Tab Segmented Bar */}
+              <div
+                role="tablist"
+                aria-label="Secciones de control"
+                className="grid grid-cols-4 gap-1 p-1.5 bg-black/40 border-b border-white/8"
               >
-                <span>Ocultar</span>
-                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            </div>
+                {(
+                  [
+                    { id: 'simular', label: 'Clima', Icon: CloudRain },
+                    { id: 'obras', label: 'Obras', Icon: Hammer },
+                    { id: 'socavones', label: 'Socavón', Icon: Wrench },
+                    { id: 'ruta', label: 'Ruta', Icon: Route },
+                  ] as const
+                ).map(({ id, label, Icon }) => {
+                  const active = dockTab === id;
+                  return (
+                    <button
+                      key={id}
+                      role="tab"
+                      aria-selected={active}
+                      type="button"
+                      onClick={() => setDockTab(id)}
+                      className={`flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-xl text-[11px] font-medium transition-all cursor-pointer ${
+                        active
+                          ? 'bg-white/14 text-white border border-white/15'
+                          : 'text-white/50 hover:text-white/85 border border-transparent'
+                      }`}
+                    >
+                      <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-            {/* Clean 4-Tab Segmented Bar */}
-            <div
-              role="tablist"
-              aria-label="Secciones de control"
-              className="grid grid-cols-4 gap-1 p-1.5 bg-slate-50/90 border-b border-slate-100"
-            >
-              {(
-                [
-                  { id: 'simular', label: 'Simular', Icon: CloudRain },
-                  { id: 'obras', label: 'Obras', Icon: Hammer },
-                  { id: 'socavones', label: 'Socavones', Icon: Wrench },
-                  { id: 'ruta', label: 'Ruta', Icon: Route },
-                ] as const
-              ).map(({ id, label, Icon }) => {
-                const active = dockTab === id;
-                return (
-                  <button
-                    key={id}
-                    role="tab"
-                    aria-selected={active}
-                    type="button"
-                    onClick={() => setDockTab(id)}
-                    className={`flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-xl text-[11.5px] font-semibold transition-all cursor-pointer ${
-                      active
-                        ? 'bg-white text-slate-950 shadow-sm ring-1 ring-slate-200/80'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Compact Tab Content Area (height-capped so 3D viewport stays dominant) */}
-            <div className="p-3.5 space-y-3 max-h-[min(58vh,410px)] overflow-y-auto">
-              {/* TAB 1: SIMULAR (Escenarios + Lluvia + Hora del Día + 72h) */}
-              {dockTab === 'simular' && (
-                <>
-                  {/* Scenario Selector */}
-                  <section className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-slate-500">Escenario pluvial</span>
-                      <button
-                        type="button"
-                        onClick={() => onOpenModal('clima')}
-                        className="text-[11px] font-medium text-sky-600 hover:text-sky-700 cursor-pointer"
-                      >
-                        Parámetros avanzados
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(
-                        [
-                          { id: 'normal', label: 'Normal', Icon: Cloud },
-                          { id: 'nino_moderado', label: 'Niño Mod.', Icon: CloudRain },
-                          { id: 'nino_fuerte', label: 'Niño Fuerte', Icon: CloudLightning },
-                        ] as const
-                      ).map(({ id, label, Icon }) => {
-                        const active = targetScenarioId === id;
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => onSelectScenario(id)}
-                            className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl border text-[11.5px] font-semibold transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-slate-900 text-white border-slate-900'
-                                : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                            }`}
-                          >
-                            <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            <span className="truncate">{label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-
-                  {/* Rain 24h Slider + Compact Live Telemetry Row */}
-                  <section className="space-y-1.5 pt-2 border-t border-slate-100">
-                    <div className="flex items-center justify-between text-[11.5px]">
-                      <span className="font-semibold text-slate-700">Lluvia acumulada (24 h)</span>
-                      <span className="font-mono font-semibold text-slate-900">
-                        {Math.round(conditions.rain24hMm)} mm · +{hydrology.riverRiseM.toFixed(2)} m
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="Lluvia acumulada en 24 horas"
-                      min={0}
-                      max={135}
-                      step={1}
-                      value={Math.round(conditions.rain24hMm)}
-                      onChange={(e) => onUpdateConditions({ rain24hMm: Number(e.target.value) })}
-                      className="w-full h-1.5 accent-slate-900 cursor-pointer"
-                    />
-                    <div className="grid grid-cols-3 gap-2 text-[10.5px] text-slate-500 pt-0.5">
-                      <div>
-                        Suelo <strong className="text-slate-800">{Math.round(conditions.soilSaturationPct)}%</strong>
-                      </div>
-                      <div className="text-center">
-                        Ductos <strong className="text-slate-800">{Math.round(conditions.culvertBlockagePct)}%</strong>
-                      </div>
-                      <div className="text-right">
-                        Inundado <strong className="text-slate-800">{flood.floodedPercent.toFixed(0)}%</strong>
-                      </div>
-                    </div>
-                  </section>
-
-                  {/* Hour-of-Day Interactive Selector */}
-                  <section className="space-y-1.5 pt-2 border-t border-slate-100">
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-slate-700">
-                        <Clock className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                        <span>Hora del día</span>
-                      </span>
-                      <span className="font-mono text-[11.5px] font-semibold text-slate-900">
-                        {formatHourClock(activeHour)}{' '}
-                        <span className="font-sans text-[10px] font-normal text-slate-500">
-                          {manualHour === null ? 'Ecuador' : 'Manual'}
+              {/* Compact Minimalist Tab Content */}
+              <div className="p-3.5 space-y-3 max-h-[min(54vh,380px)] overflow-y-auto">
+                {/* TAB 1: CLIMA / SIMULAR */}
+                {dockTab === 'simular' && (
+                  <>
+                    <section className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10.5px] font-medium text-white/45 uppercase tracking-wider">
+                          Escenario
                         </span>
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="Hora del día en Santo Domingo"
-                      min={0}
-                      max={23.5}
-                      step={0.5}
-                      value={Number((Math.round(activeHour * 2) / 2).toFixed(1))}
-                      onChange={(e) => onChangeManualHour(Number(e.target.value))}
-                      className="w-full h-1.5 accent-slate-900 cursor-pointer"
-                    />
-                    <div className="grid grid-cols-5 gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onChangeManualHour(null)}
-                        className={`py-1 rounded-lg border text-[10.5px] font-semibold transition-colors cursor-pointer ${
-                          manualHour === null
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        Actual
-                      </button>
-                      {(
-                        [
-                          { h: 6.2, label: '06h', Icon: Sun },
-                          { h: 12.5, label: '12h', Icon: Sun },
-                          { h: 18.0, label: '18h', Icon: Sun },
-                          { h: 21.0, label: '21h', Icon: Moon },
-                        ] as const
-                      ).map(({ h, label }) => {
-                        const active = manualHour !== null && Math.abs(manualHour - h) < 0.6;
-                        return (
-                          <button
-                            key={label}
-                            type="button"
-                            onClick={() => onChangeManualHour(h)}
-                            className={`py-1 rounded-lg border text-[10.5px] font-semibold transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-slate-900 text-white border-slate-900'
-                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-
-                  {/* Compact 72h INAMHI Forecast Strip */}
-                  {weatherDays.length > 0 && (
-                    <section className="space-y-1.5 pt-2 border-t border-slate-100">
-                      <span className="text-[11px] font-semibold text-slate-500">
-                        Pronóstico 72 h (Santo Domingo)
-                      </span>
+                        <button
+                          type="button"
+                          onClick={() => onOpenModal('clima')}
+                          className="text-[10.5px] font-medium text-white/60 hover:text-white cursor-pointer"
+                        >
+                          Avanzado
+                        </button>
+                      </div>
                       <div className="grid grid-cols-3 gap-1.5">
-                        {weatherDays.slice(0, 3).map((day, idx) => {
-                          const active = selectedWeatherDayIdx === idx;
+                        {(
+                          [
+                            { id: 'normal', label: 'Normal', Icon: Cloud },
+                            { id: 'nino_moderado', label: 'Niño Mod.', Icon: CloudRain },
+                            { id: 'nino_fuerte', label: 'Niño Fuerte', Icon: CloudLightning },
+                          ] as const
+                        ).map(({ id, label, Icon }) => {
+                          const active = targetScenarioId === id;
                           return (
                             <button
-                              key={day.date}
+                              key={id}
                               type="button"
-                              onClick={() => onSelectWeatherDay(idx)}
-                              className={`px-2 py-1.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                              onClick={() => onSelectScenario(id)}
+                              className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl border text-[11px] font-medium transition-colors cursor-pointer ${
                                 active
-                                  ? 'bg-slate-900 text-white border-slate-900'
-                                  : 'bg-slate-50/70 text-slate-700 border-slate-200/80 hover:bg-slate-100'
+                                  ? 'bg-white/18 text-white border-white/30'
+                                  : 'bg-white/[0.03] text-white/65 border-white/10 hover:bg-white/[0.08] hover:text-white'
                               }`}
                             >
-                              <div className="text-[10px] opacity-75 truncate">{day.label}</div>
-                              <div className="text-[11.5px] font-mono font-semibold">
-                                {day.precipitationMm.toFixed(0)} mm
-                              </div>
+                              <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span className="truncate">{label}</span>
                             </button>
                           );
                         })}
                       </div>
                     </section>
-                  )}
-                </>
-              )}
 
-              {/* TAB 2: OBRAS (Simulador estructural real + Contención 3D paso a paso) */}
-              {dockTab === 'obras' && (
-                <>
-                  <section className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-slate-500">
-                        Prueba de resistencia en Río Pove
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onSelectCameraPreset('contencion')}
-                        className="text-[11px] font-medium text-sky-600 hover:text-sky-700 cursor-pointer"
-                      >
-                        Enfocar ribera
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-4 gap-1">
-                      {STRUCTURAL_TEST_SPECS.map((spec) => {
-                        const active = structureTestMode === spec.id;
-                        return (
-                          <button
-                            key={spec.id}
-                            type="button"
-                            onClick={() => onSelectStructureTest(spec.id)}
-                            className={`py-1.5 px-1 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-slate-900 text-white border-slate-900'
-                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                            }`}
-                          >
-                            {spec.shortLabel}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Structural Evaluation Readout Card */}
-                    <div className={`rounded-xl border p-2.5 space-y-2 ${statusTone}`}>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold">
-                          {structuralEval.status === 'falla' || structuralEval.status === 'fisurado' ? (
-                            <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          ) : (
-                            <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          )}
-                          <span>{structuralEval.statusLabel}</span>
-                        </span>
-                        <span className="font-mono text-[11px] font-bold">
-                          FS {structuralEval.safetyFactor.toFixed(2)}
+                    <section className="space-y-1.5 pt-2 border-t border-white/8">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-white/65">Lluvia 24 h</span>
+                        <span className="font-mono font-semibold text-white">
+                          {Math.round(conditions.rain24hMm)} mm · +{hydrology.riverRiseM.toFixed(2)} m
                         </span>
                       </div>
-
-                      <p className="text-[11px] leading-snug opacity-90">{structuralEval.summary}</p>
-
-                      <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-current/15 text-[10.5px]">
+                      <input
+                        type="range"
+                        aria-label="Lluvia acumulada en 24 horas"
+                        min={0}
+                        max={135}
+                        step={1}
+                        value={Math.round(conditions.rain24hMm)}
+                        onChange={(e) => onUpdateConditions({ rain24hMm: Number(e.target.value) })}
+                        className="w-full h-1 accent-white cursor-pointer"
+                      />
+                      <div className="grid grid-cols-3 gap-2 text-[10px] text-white/45 pt-0.5">
                         <div>
-                          <div className="opacity-70">Subpresión</div>
-                          <div className="font-mono font-semibold">{structuralEval.hydrostaticKpa} kPa</div>
+                          Suelo <strong className="text-white/85">{Math.round(conditions.soilSaturationPct)}%</strong>
                         </div>
-                        <div>
-                          <div className="opacity-70">Socavación</div>
-                          <div className="font-mono font-semibold">{structuralEval.scourDepthM} m</div>
+                        <div className="text-center">
+                          Ductos <strong className="text-white/85">{Math.round(conditions.culvertBlockagePct)}%</strong>
                         </div>
-                        <div>
-                          <div className="opacity-70">Crecida neta</div>
-                          <div className="font-mono font-semibold">+{structuralEval.effectiveRiseM} m</div>
+                        <div className="text-right">
+                          Inundado <strong className="text-white/85">{flood.floodedPercent.toFixed(0)}%</strong>
                         </div>
                       </div>
+                    </section>
 
-                      {structureTestMode === 'hormigon_rigido' && targetScenarioId !== 'nino_fuerte' && (
+                    <section className="space-y-1.5 pt-2 border-t border-white/8">
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1 text-[11px] text-white/65">
+                          <Clock className="w-3 h-3 text-white/45" aria-hidden="true" />
+                          <span>Hora</span>
+                        </span>
+                        <span className="font-mono text-[11px] font-semibold text-white">
+                          {formatHourClock(activeHour)}{' '}
+                          <span className="font-sans text-[10px] font-normal text-white/45">
+                            {manualHour === null ? 'EC' : 'Manual'}
+                          </span>
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Hora del día en Santo Domingo"
+                        min={0}
+                        max={23.5}
+                        step={0.5}
+                        value={Number((Math.round(activeHour * 2) / 2).toFixed(1))}
+                        onChange={(e) => onChangeManualHour(Number(e.target.value))}
+                        className="w-full h-1 accent-white cursor-pointer"
+                      />
+                      <div className="grid grid-cols-5 gap-1">
                         <button
                           type="button"
-                          onClick={() => onSelectScenario('nino_fuerte')}
-                          className="w-full py-1.5 px-2.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
+                          onClick={() => onChangeManualHour(null)}
+                          className={`py-1 rounded-lg border text-[10px] font-medium transition-colors cursor-pointer ${
+                            manualHour === null
+                              ? 'bg-white/18 text-white border-white/25'
+                              : 'bg-white/[0.03] text-white/55 border-white/10 hover:text-white'
+                          }`}
                         >
-                          Probar resistencia con El Niño Fuerte
+                          Actual
                         </button>
-                      )}
-                    </div>
-                  </section>
-
-                  {/* Progressive 5-Stage 3D Construction Stepper */}
-                  {onSelectContainmentStage && structureTestMode !== 'hormigon_rigido' && (
-                    <section className="space-y-1.5 pt-2 border-t border-slate-100">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-semibold text-slate-500">
-                          Construcción 3D paso a paso
-                        </span>
-                        <span className="font-mono text-slate-600">Etapa {containmentStage}/5</span>
-                      </div>
-                      <div className="grid grid-cols-6 gap-1">
-                        {CONTAINMENT_STAGE_LABELS.map(({ stage, label }) => {
-                          const active = containmentStage === stage;
+                        {(
+                          [
+                            { h: 6.2, label: '06h', Icon: Sun },
+                            { h: 12.5, label: '12h', Icon: Sun },
+                            { h: 18.0, label: '18h', Icon: Sun },
+                            { h: 21.0, label: '21h', Icon: Moon },
+                          ] as const
+                        ).map(({ h, label }) => {
+                          const active = manualHour !== null && Math.abs(manualHour - h) < 0.6;
                           return (
                             <button
-                              key={stage}
+                              key={label}
                               type="button"
-                              onClick={() => onSelectContainmentStage(stage)}
-                              className={`py-1.5 rounded-lg border text-[11px] font-mono font-semibold transition-colors cursor-pointer ${
+                              onClick={() => onChangeManualHour(h)}
+                              className={`py-1 rounded-lg border text-[10px] font-medium transition-colors cursor-pointer ${
                                 active
-                                  ? 'bg-slate-900 text-white border-slate-900'
-                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                  ? 'bg-white/18 text-white border-white/25'
+                                  : 'bg-white/[0.03] text-white/55 border-white/10 hover:text-white'
                               }`}
                             >
                               {label}
@@ -829,325 +549,653 @@ export function FloatingSimHud({
                           );
                         })}
                       </div>
-                      <p className="text-[11px] text-slate-600">
-                        {CONTAINMENT_STAGE_DESC[containmentStage]}
-                      </p>
                     </section>
-                  )}
-                </>
-              )}
 
-              {/* TAB 3: SOCAVONES (Mapeo real + Reparación + Catálogo Local / Exterior sin saturar) */}
-              {dockTab === 'socavones' && (
-                <>
-                  {/* Clean Sub-Switch preventing vertical overload */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="inline-flex rounded-xl bg-slate-100 p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setSocavonSubTab('puntos')}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
-                          socavonSubTab === 'puntos'
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-500 hover:text-slate-800'
-                        }`}
-                      >
-                        Mapeados ({activeSocavonesCount}/{socavones.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSocavonSubTab('materiales')}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
-                          socavonSubTab === 'materiales'
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-500 hover:text-slate-800'
-                        }`}
-                      >
-                        Materiales y compra
-                      </button>
-                    </div>
+                    {weatherDays.length > 0 && (
+                      <section className="space-y-1.5 pt-2 border-t border-white/8">
+                        <span className="text-[10.5px] font-medium text-white/45 uppercase tracking-wider">
+                          Pronóstico 72 h
+                        </span>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {weatherDays.slice(0, 3).map((day, idx) => {
+                            const active = selectedWeatherDayIdx === idx;
+                            return (
+                              <button
+                                key={day.date}
+                                type="button"
+                                onClick={() => onSelectWeatherDay(idx)}
+                                className={`px-2 py-1.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-white/18 text-white border-white/30'
+                                    : 'bg-white/[0.03] text-white/65 border-white/10 hover:bg-white/[0.07]'
+                                }`}
+                              >
+                                <div className="text-[9.5px] opacity-65 truncate">{day.label}</div>
+                                <div className="text-[11px] font-mono font-semibold">
+                                  {day.precipitationMm.toFixed(0)} mm
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    )}
+                  </>
+                )}
 
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={onToggleShowSocavonLabels}
-                        title={
-                          showSocavonLabels
-                            ? 'Ocultar etiquetas de socavones'
-                            : 'Mostrar etiquetas de socavones'
-                        }
-                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-medium cursor-pointer transition-colors ${
-                          showSocavonLabels
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <span>Etiquetas</span>
-                      </button>
+                {/* TAB 2: OBRAS */}
+                {dockTab === 'obras' && (
+                  <>
+                    <section className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10.5px] font-medium text-white/45 uppercase tracking-wider">
+                          Contención Río Pove
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onSelectCameraPreset('contencion')}
+                          className="text-[10.5px] font-medium text-white/65 hover:text-white cursor-pointer"
+                        >
+                          Enfocar ribera
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1">
+                        {STRUCTURAL_TEST_SPECS.map((spec) => {
+                          const active = structureTestMode === spec.id;
+                          return (
+                            <button
+                              key={spec.id}
+                              type="button"
+                              onClick={() => onSelectStructureTest(spec.id)}
+                              className={`py-1.5 px-1 rounded-xl border text-[10.5px] font-medium transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-white/18 text-white border-white/30'
+                                  : 'bg-white/[0.03] text-white/60 border-white/10 hover:text-white'
+                              }`}
+                            >
+                              {spec.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className={`rounded-xl border p-2.5 space-y-2 ${statusTone}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold">
+                            {structuralEval.status === 'falla' || structuralEval.status === 'fisurado' ? (
+                              <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            )}
+                            <span>{structuralEval.statusLabel}</span>
+                          </span>
+                          <span className="font-mono text-[10.5px] font-bold">
+                            FS {structuralEval.safetyFactor.toFixed(2)}
+                          </span>
+                        </div>
+
+                        <p className="text-[10.5px] leading-snug opacity-85">{structuralEval.summary}</p>
+
+                        <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-white/12 text-[10px]">
+                          <div>
+                            <div className="opacity-65">Subpresión</div>
+                            <div className="font-mono font-semibold">{structuralEval.hydrostaticKpa} kPa</div>
+                          </div>
+                          <div>
+                            <div className="opacity-65">Socavación</div>
+                            <div className="font-mono font-semibold">{structuralEval.scourDepthM} m</div>
+                          </div>
+                          <div>
+                            <div className="opacity-65">Crecida neta</div>
+                            <div className="font-mono font-semibold">+{structuralEval.effectiveRiseM} m</div>
+                          </div>
+                        </div>
+
+                        {structureTestMode === 'hormigon_rigido' && targetScenarioId !== 'nino_fuerte' && (
+                          <button
+                            type="button"
+                            onClick={() => onSelectScenario('nino_fuerte')}
+                            className="w-full py-1.5 px-2.5 rounded-lg bg-white/15 hover:bg-white/22 text-white text-[10.5px] font-semibold transition-colors cursor-pointer"
+                          >
+                            Probar con El Niño Fuerte
+                          </button>
+                        )}
+                      </div>
+                    </section>
+
+                    {onSelectContainmentStage && structureTestMode !== 'hormigon_rigido' && (
+                      <section className="space-y-1.5 pt-2 border-t border-white/8">
+                        <div className="flex items-center justify-between text-[10.5px]">
+                          <span className="text-white/45 uppercase tracking-wider">Etapas 3D</span>
+                          <span className="font-mono text-white/75">{containmentStage}/5</span>
+                        </div>
+                        <div className="grid grid-cols-6 gap-1">
+                          {CONTAINMENT_STAGE_LABELS.map(({ stage, label }) => {
+                            const active = containmentStage === stage;
+                            return (
+                              <button
+                                key={stage}
+                                type="button"
+                                onClick={() => onSelectContainmentStage(stage)}
+                                className={`py-1.5 rounded-lg border text-[10.5px] font-mono font-semibold transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-white/18 text-white border-white/30'
+                                    : 'bg-white/[0.03] text-white/60 border-white/10 hover:text-white'
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[10.5px] text-white/60">
+                          {CONTAINMENT_STAGE_DESC[containmentStage]}
+                        </p>
+                      </section>
+                    )}
+                  </>
+                )}
+
+                {/* TAB 3: SOCAVONES */}
+                {dockTab === 'socavones' && (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex rounded-xl bg-white/[0.05] border border-white/8 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setSocavonSubTab('puntos')}
+                          className={`px-2.5 py-1 rounded-lg text-[10.5px] font-medium transition-colors cursor-pointer ${
+                            socavonSubTab === 'puntos'
+                              ? 'bg-white/16 text-white'
+                              : 'text-white/50 hover:text-white'
+                          }`}
+                        >
+                          Puntos ({activeSocavonesCount}/{socavones.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSocavonSubTab('materiales')}
+                          className={`px-2.5 py-1 rounded-lg text-[10.5px] font-medium transition-colors cursor-pointer ${
+                            socavonSubTab === 'materiales'
+                              ? 'bg-white/16 text-white'
+                              : 'text-white/50 hover:text-white'
+                          }`}
+                        >
+                          Materiales
+                        </button>
+                      </div>
 
                       <button
                         type="button"
                         onClick={onToggleShowSocavones}
                         title={showSocavones ? 'Ocultar socavones en 3D' : 'Mostrar socavones en 3D'}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 text-[10.5px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-white/10 text-[10px] font-medium text-white/55 hover:text-white cursor-pointer"
                       >
                         {showSocavones ? (
-                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                          <Eye className="w-3 h-3" aria-hidden="true" />
                         ) : (
-                          <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                          <EyeOff className="w-3 h-3" aria-hidden="true" />
                         )}
                         <span>3D</span>
                       </button>
                     </div>
-                  </div>
 
-                  {socavonSubTab === 'puntos' ? (
-                    <div className="space-y-2">
-                      <div className="space-y-1">
-                        {socavones.map((soc) => {
-                          const isRepaired = repairedSocavonIds.includes(soc.id);
-                          const isSelected = selectedSocavon?.id === soc.id;
-                          return (
-                            <div
-                              key={soc.id}
-                              className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border transition-colors ${
-                                isSelected
-                                  ? 'bg-slate-50 border-slate-300'
-                                  : 'bg-white border-slate-200/80 hover:border-slate-300'
-                              }`}
-                            >
+                    {socavonSubTab === 'puntos' ? (
+                      <div className="space-y-2.5">
+                        {/* Flota Imbabura Bus Simulator right inside Controles -> Socavón */}
+                        <div className="rounded-xl bg-white/[0.04] border border-white/10 p-2 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="inline-flex items-center gap-1.5 text-[9.5px] font-semibold text-white/75 uppercase tracking-wider">
+                              <Bus className="w-3 h-3 text-rose-400" aria-hidden="true" />
+                              <span>Flota Imbabura · Disco 34 (IAA-2586)</span>
+                            </div>
+                            {busScenarioActive && onStopBusScenario && (
+                              <button
+                                type="button"
+                                onClick={onStopBusScenario}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600/90 hover:bg-rose-500 text-white text-[9.5px] font-semibold cursor-pointer"
+                              >
+                                <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                                <span>Detener</span>
+                              </button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-3 gap-1">
+                            {BUS_SCENARIO_OPTIONS.map((opt) => {
+                              const active = selectedBusMode === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => onSelectBusMode(opt.id)}
+                                  className={`py-1.5 px-1.5 rounded-lg border text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                                    active
+                                      ? 'bg-white/18 text-white border-white/30'
+                                      : 'bg-white/[0.03] text-white/60 border-white/10 hover:text-white'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <p className="text-[10px] text-white/60 leading-snug">
+                            {BUS_SCENARIO_OPTIONS.find((o) => o.id === selectedBusMode)?.desc}
+                          </p>
+                        </div>
+
+                        <div className="space-y-1">
+                          {socavones.map((soc) => {
+                            const isRunningHere = busScenarioActive && activeBusSocavonId === soc.id;
+                            const isSelected = selectedSocavon?.id === soc.id;
+                            const isSuenoBolivar = soc.id === 'socavon_sueno_bolivar';
+                            return (
+                              <div
+                                key={soc.id}
+                                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border transition-colors ${
+                                  isRunningHere
+                                    ? 'bg-rose-950/60 border-rose-500/50'
+                                    : isSuenoBolivar
+                                      ? 'bg-rose-950/25 border-rose-400/30 hover:border-rose-400/55'
+                                      : isSelected
+                                        ? 'bg-white/[0.08] border-white/20'
+                                        : 'bg-white/[0.03] border-white/8 hover:border-white/15'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedSocavonId(soc.id);
+                                    onFocusSocavon(soc);
+                                  }}
+                                  className="flex-1 min-w-0 text-left cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-1.5">
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                        soc.severity === 'critico' ? 'bg-rose-500' : 'bg-amber-400'
+                                      }`}
+                                      aria-hidden="true"
+                                    />
+                                    <span className="text-[11px] font-semibold text-white truncate">
+                                      {soc.name}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10px] text-white/50 truncate pl-3">
+                                    {isSuenoBolivar
+                                      ? `Caso real · Prof. ${soc.depthM} m · Ø ${soc.diameterM} m`
+                                      : `${soc.street} · Prof. ${soc.depthM} m`}
+                                  </div>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedSocavonId(soc.id);
+                                    if (isRunningHere && onStopBusScenario) {
+                                      onStopBusScenario();
+                                    } else {
+                                      onStartBusScenario(selectedBusMode, soc.id);
+                                    }
+                                  }}
+                                  className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                    isRunningHere
+                                      ? 'bg-rose-600 text-white border-rose-400/60'
+                                      : isSuenoBolivar
+                                        ? 'bg-rose-600/80 text-white border-rose-400/50 hover:bg-rose-600'
+                                        : 'bg-white/14 text-white border-white/18 hover:bg-white/24'
+                                  }`}
+                                >
+                                  {isRunningHere ? (
+                                    <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                                  ) : (
+                                    <Play className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                                  )}
+                                  <span>{isRunningHere ? 'Parar' : 'Simular'}</span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {selectedSocavon && (
+                          <div className="rounded-xl bg-white/[0.04] border border-white/10 p-2.5 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-white truncate">
+                                {selectedSocavon.name}
+                              </span>
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setSelectedSocavonId(soc.id);
-                                  onFocusSocavon(soc);
+                                  setFilterBySocavon(true);
+                                  setSocavonSubTab('materiales');
                                 }}
-                                className="flex-1 min-w-0 text-left cursor-pointer"
+                                className="text-[10px] font-medium text-sky-400 hover:text-sky-300 shrink-0 cursor-pointer"
                               >
-                                <div className="flex items-center gap-1.5">
-                                  <span
-                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                      isRepaired
-                                        ? 'bg-emerald-500'
-                                        : soc.severity === 'critico'
-                                          ? 'bg-rose-600'
-                                          : 'bg-amber-500'
-                                    }`}
-                                    aria-hidden="true"
-                                  />
-                                  <span className="text-[11.5px] font-semibold text-slate-900 truncate">
-                                    {soc.name}
-                                  </span>
-                                </div>
-                                <div className="text-[10.5px] text-slate-500 truncate pl-3">
-                                  {soc.street} · Prof. {soc.depthM} m
-                                </div>
-                                {!isRepaired && <div className="text-[10.5px] text-amber-700 pl-3">Radio simulado: {getSocavonSafetyRadiusM(soc).toFixed(1)} m</div>}
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => onToggleRepairSocavon(soc.id)}
-                                className={`shrink-0 px-2.5 py-1 rounded-lg text-[10.5px] font-semibold border transition-colors cursor-pointer ${
-                                  isRepaired
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
-                                }`}
-                              >
-                                {isRepaired ? 'Reparado' : 'Reparar'}
+                                Materiales →
                               </button>
                             </div>
-                          );
-                        })}
+                            <p className="text-[10px] text-white/65 leading-snug">
+                              {selectedSocavon.cause}
+                            </p>
+                          </div>
+                        )}
                       </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setMaterialOriginFilter('local')}
+                            className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl border text-[10.5px] font-medium transition-colors cursor-pointer ${
+                              materialOriginFilter === 'local'
+                                ? 'bg-white/18 text-white border-white/25'
+                                : 'bg-white/[0.03] text-white/60 border-white/10 hover:text-white'
+                            }`}
+                          >
+                            <MapPin className="w-3 h-3" aria-hidden="true" />
+                            <span>Local · EC</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMaterialOriginFilter('importado')}
+                            className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl border text-[10.5px] font-medium transition-colors cursor-pointer ${
+                              materialOriginFilter === 'importado'
+                                ? 'bg-white/18 text-white border-white/25'
+                                : 'bg-white/[0.03] text-white/60 border-white/10 hover:text-white'
+                            }`}
+                          >
+                            <Globe className="w-3 h-3" aria-hidden="true" />
+                            <span>Exterior</span>
+                          </button>
+                        </div>
 
-                      {selectedSocavon && (
-                        <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-slate-800 truncate">
-                              {selectedSocavon.name}
+                        {filterBySocavon && selectedSocavon && (
+                          <div className="flex items-center justify-between text-[10px] px-2 py-1 rounded-lg bg-sky-950/60 text-sky-200 border border-sky-500/30">
+                            <span className="truncate">
+                              Para: <strong>{selectedSocavon.name}</strong>
                             </span>
                             <button
                               type="button"
-                              onClick={() => {
-                                setFilterBySocavon(true);
-                                setSocavonSubTab('materiales');
-                              }}
-                              className="text-[10.5px] font-semibold text-sky-600 hover:text-sky-700 shrink-0 cursor-pointer"
+                              onClick={() => setFilterBySocavon(false)}
+                              className="font-semibold underline ml-2 shrink-0 cursor-pointer"
                             >
-                              Ver materiales →
+                              Todos
                             </button>
                           </div>
-                          <p className="text-[10.5px] text-slate-600 leading-snug">
-                            {selectedSocavon.cause}
-                          </p>
-                          <div className="text-[10px] text-slate-400">
-                            Fuente: {selectedSocavon.source}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    /* Clean Material Catalog: Local Ecuador vs. International Import */
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setMaterialOriginFilter('local')}
-                          className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
-                            materialOriginFilter === 'local'
-                              ? 'bg-slate-900 text-white border-slate-900'
-                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                          }`}
-                        >
-                          <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Local · Ecuador</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setMaterialOriginFilter('importado')}
-                          className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
-                            materialOriginFilter === 'importado'
-                              ? 'bg-slate-900 text-white border-slate-900'
-                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                          }`}
-                        >
-                          <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Importación · Exterior</span>
-                        </button>
-                      </div>
+                        )}
 
-                      {filterBySocavon && selectedSocavon && (
-                        <div className="flex items-center justify-between text-[10.5px] px-2 py-1 rounded-lg bg-sky-50 text-sky-800 border border-sky-200/70">
-                          <span className="truncate">
-                            Recomendados para: <strong>{selectedSocavon.name}</strong>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setFilterBySocavon(false)}
-                            className="font-semibold underline ml-2 shrink-0 cursor-pointer"
-                          >
-                            Ver todos
-                          </button>
-                        </div>
-                      )}
-
-                      <div className="space-y-1.5">
-                        {visibleMaterials.map((mat) => (
-                          <div
-                            key={mat.id}
-                            className="rounded-xl border border-slate-200/90 bg-white p-2.5 space-y-1"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="text-[11.5px] font-semibold text-slate-900 leading-tight">
-                                  {mat.name}
+                        <div className="space-y-1.5">
+                          {visibleMaterials.map((mat) => (
+                            <div
+                              key={mat.id}
+                              className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5 space-y-1"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-semibold text-white leading-tight">
+                                    {mat.name}
+                                  </div>
+                                  <div className="text-[10px] text-white/50">
+                                    {mat.supplier} · {mat.country}
+                                  </div>
                                 </div>
-                                <div className="text-[10.5px] text-slate-500">
-                                  {mat.supplier} · {mat.country}
-                                </div>
+                                <a
+                                  href={mat.websiteUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/18 text-white text-[10px] font-medium transition-colors"
+                                >
+                                  <span>Ver</span>
+                                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                </a>
                               </div>
-                              <a
-                                href={mat.websiteUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[10.5px] font-semibold transition-colors"
-                              >
-                                <span>Comprar</span>
-                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                              </a>
+
+                              <p className="text-[10px] text-white/65 leading-snug">{mat.useCase}</p>
+
+                              <div className="flex items-center justify-between text-[9.5px] text-white/45 pt-0.5">
+                                <span>
+                                  {mat.unitCostLabel} · {mat.leadTimeLabel}
+                                </span>
+                                <span className="font-mono">{mat.websiteLabel}</span>
+                              </div>
                             </div>
-
-                            <p className="text-[10.5px] text-slate-600 leading-snug">{mat.useCase}</p>
-
-                            <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
-                              <span>
-                                {mat.unitCostLabel} · {mat.leadTimeLabel}
-                              </span>
-                              <span className="font-mono text-slate-500">{mat.websiteLabel}</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {/* TAB 4: RUTA (Evacuación peatonal sin cruzar el Río Pove) */}
-              {dockTab === 'ruta' && (
-                <section className="space-y-2.5">
-                  <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-2.5 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11.5px] font-semibold text-slate-900 truncate">
-                        {selectedPoint.label}
-                      </span>
-                      <span
-                        className={`text-[10.5px] font-semibold shrink-0 ${
-                          route.isStartFlooded || route.startInsideSocavon ? 'text-rose-700' : 'text-emerald-700'
-                        }`}
-                      >
-                        {route.startInsideSocavon ? 'Zona de exclusión' : route.isStartFlooded ? 'Zona inundada' : 'Zona seca'}
-                      </span>
-                    </div>
-
-                    {route.targetShelter ? (
-                      <div className="text-[11px] text-slate-600 space-y-0.5">
-                        <div>
-                          Refugio seguro:{' '}
-                          <strong className="text-slate-900">{route.targetShelter.name}</strong>
+                          ))}
                         </div>
-                        <div className="text-[10.5px] text-slate-500">
-                          {route.distanceM} m · {route.walkMinutes} min caminando (mismo margen)
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
-                        <span>No se encontró una ruta candidata que evite los peligros del modelo.</span>
                       </div>
                     )}
-                  </div>
-                  <p className="text-[10px] text-slate-500">{activeSocavonesCount} zonas de exclusión por socavones activos (radios simulados).</p>
-                  {route.startInsideSocavon && <p className="text-[11px] text-rose-700">El punto seleccionado está dentro de una zona de exclusión.</p>}
+                  </>
+                )}
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => (hasPlan ? onOpenModal('plan') : onGenerateAndOpenPlan())}
-                      disabled={isGenerating}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-[11.5px] font-semibold transition-colors cursor-pointer"
+                {/* TAB 4: RUTA */}
+                {dockTab === 'ruta' && (
+                  <section className="space-y-2.5">
+                    {selectedPointSocavonDanger?.inDanger && selectedPointSocavonDanger.socavon && (
+                      <div className="rounded-xl border border-rose-500/60 bg-rose-950/60 p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-rose-200 uppercase tracking-wide">
+                            <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
+                            <span>PELIGRO · SOCAVÓN DETECTADO</span>
+                          </span>
+                          <span className="text-[9.5px] font-mono text-rose-200/80">
+                            {selectedPointSocavonDanger.distanceM} m
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] text-rose-100/90 leading-snug">
+                          <strong>{selectedPointSocavonDanger.socavon.name}</strong> (prof.{' '}
+                          {selectedPointSocavonDanger.socavon.depthM} m · Ø{' '}
+                          {selectedPointSocavonDanger.socavon.diameterM} m). Evita circular por esta zona.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onStartBusScenario(
+                              selectedBusMode,
+                              selectedPointSocavonDanger.socavon!.id,
+                            )
+                          }
+                          className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10.5px] font-semibold transition-colors cursor-pointer"
+                        >
+                          <Bus className="w-3 h-3" aria-hidden="true" />
+                          <span>Simular Flota Imbabura aquí</span>
+                        </button>
+                      </div>
+                    )}
+
+                    <div
+                      className={`rounded-xl border p-2.5 space-y-1.5 ${
+                        selectedPointSocavonDanger?.inDanger || route.isStartFlooded
+                          ? 'border-rose-500/40 bg-rose-950/25'
+                          : 'border-white/10 bg-white/[0.04]'
+                      }`}
                     >
-                      {hasPlan ? (
-                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                      ) : (
-                        <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                      <span>
-                        {isGenerating
-                          ? 'Generando plan...'
-                          : hasPlan
-                            ? 'Ver Plan de Evacuación'
-                            : 'Generar Plan de Evacuación'}
-                      </span>
-                    </button>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-white truncate">
+                          {selectedPoint.label}
+                        </span>
+                        <span
+                          className={`text-[10px] font-semibold shrink-0 ${
+                            selectedPointSocavonDanger?.inDanger || route.isStartFlooded
+                              ? 'text-rose-400'
+                              : 'text-emerald-400'
+                          }`}
+                        >
+                          {selectedPointSocavonDanger?.inDanger
+                            ? 'PELIGRO · Socavón'
+                            : route.isStartFlooded
+                              ? 'Inundada'
+                              : 'Seca'}
+                        </span>
+                      </div>
 
-                    {!isDefaultPoint && (
+                      {route.targetShelter ? (
+                        <div className="text-[10.5px] text-white/65 space-y-0.5">
+                          <div>
+                            Refugio: <strong className="text-white">{route.targetShelter.name}</strong>
+                          </div>
+                          <div className="text-[10px] text-white/50">
+                            {route.distanceM} m · {route.walkMinutes} min a pie
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-[10.5px] text-white/55 flex items-center gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+                          <span>Toca una calle en 3D para trazar la ruta.</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={onResetDefaultPoint}
-                        title="Volver al punto base de Barrio Zaracay"
-                        className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 cursor-pointer"
+                        onClick={() => (hasPlan ? onOpenModal('plan') : onGenerateAndOpenPlan())}
+                        disabled={isGenerating}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white/14 hover:bg-white/22 disabled:opacity-60 text-white text-[11px] font-semibold border border-white/15 transition-colors cursor-pointer"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        {hasPlan ? (
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {isGenerating
+                            ? 'Generando...'
+                            : hasPlan
+                              ? 'Ver plan'
+                              : 'Generar plan'}
+                        </span>
                       </button>
-                    )}
-                  </div>
-                </section>
-              )}
+
+                      {!isDefaultPoint && (
+                        <button
+                          type="button"
+                          onClick={onResetDefaultPoint}
+                          title="Volver al punto base"
+                          className="p-2 rounded-xl border border-white/12 bg-white/[0.04] hover:bg-white/10 text-white/75 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </section>
+                )}
+              </div>
             </div>
+          )}
+
+          {/* ULTRA-MINIMALIST PURE BLACK BOTTOM BAR */}
+          <div className="pointer-events-auto flex items-center gap-1 px-1.5 py-1.5 rounded-full bg-[#090B10]/95 text-white border border-white/12 shadow-[0_18px_42px_-10px_rgba(0,0,0,0.82)]">
+            <button
+              type="button"
+              onClick={() => {
+                setCameraMenuOpen(false);
+                onToggleDock();
+              }}
+              aria-expanded={dockExpanded}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] font-medium transition-colors cursor-pointer ${
+                dockExpanded
+                  ? 'bg-white/18 text-white'
+                  : 'bg-white/[0.07] hover:bg-white/14 text-white/95'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-white/80" aria-hidden="true" />
+              <span>Controles</span>
+              <span className="text-[10px] font-mono text-white/50 pl-1 hidden sm:inline">
+                +{hydrology.riverRiseM.toFixed(1)}m
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (dockExpanded) onToggleDock();
+                setCameraMenuOpen((v) => !v);
+              }}
+              title="Cambiar vista de cámara"
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                cameraMenuOpen
+                  ? 'bg-white/18 text-white'
+                  : 'text-white/70 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">{activeCameraLabel}</span>
+            </button>
+
+            {onToggleAutoShowcase && (
+              <button
+                type="button"
+                onClick={onToggleAutoShowcase}
+                title="Presentación automática"
+                aria-label={autoShowcaseActive ? 'Detener presentación' : 'Iniciar presentación'}
+                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                  autoShowcaseActive
+                    ? 'bg-sky-500/25 text-sky-300'
+                    : 'text-white/65 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {autoShowcaseActive ? (
+                  <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onToggleAutoTour}
+              title="Recorrido orbital 3D"
+              aria-label="Recorrido orbital"
+              className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                autoTourActive
+                  ? 'bg-emerald-500/25 text-emerald-300'
+                  : 'text-white/65 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenAndroidApp}
+              title="App ciudadana y QR"
+              aria-label="Abrir App ciudadana"
+              className="p-1.5 rounded-full text-white/65 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+            >
+              <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleSound}
+              title={soundEnabled ? 'Silenciar audio' : 'Activar audio'}
+              aria-label={soundEnabled ? 'Silenciar audio' : 'Activar audio'}
+              className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                soundEnabled
+                  ? 'bg-white/16 text-white'
+                  : 'text-white/60 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              {soundEnabled ? (
+                <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenModal('info')}
+              title="Información técnica"
+              aria-label="Información técnica"
+              className="p-1.5 rounded-full text-white/60 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+            >
+              <Info className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
           </div>
-        )}
+        </div>
       </aside>
     </>
   );

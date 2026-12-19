@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { releaseCanvasAfterGpuUpload } from './webglMemory';
+import { releaseCanvasAfterGpuUpload, resourcePool } from './webglMemory';
 import {
   createLeafyFoliageClusterGeometry,
   createOrganicTreeTrunkGeometry,
@@ -1749,6 +1749,10 @@ export function buildCerroBomboliAndCityContext(
       const dxB = gx - BOMBOLI_SUMMIT_X;
       const dzB = gz - BOMBOLI_SUMMIT_Z;
       if ((dxB * dxB) / (17.2 * 17.2) + (dzB * dzB) / (15.2 * 15.2) < 1.06) continue;
+      // Never overlap Redondel Sueño de Bolívar (-75.8, -3.0) roundabout & converging avenues
+      const dxSB = gx - -75.8;
+      const dzSB = gz - -3.0;
+      if (dxSB * dxSB + dzSB * dzSB < 13.5 * 13.5) continue;
       // Keep clear of the Av. Quito arterial extension
       if (gx > -54 && gx < -17 && Math.abs(gz - (-7.2 + (gx + 35.5) * 0.14)) < 1.85) continue;
       // Keep inside the expanded Andean hills ring
@@ -1783,8 +1787,11 @@ export function buildCerroBomboliAndCityContext(
   }
 
   if (citySpecs.length > 0) {
-    const cityWallGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-    cityWallGeo.translate(0, 0.5, 0);
+    const cityWallGeo = resourcePool.getGeometry('unit_box_bottom_pivot', () => {
+      const g = new THREE.BoxGeometry(1, 1, 1);
+      g.translate(0, 0.5, 0);
+      return g;
+    });
     const cityWallMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
@@ -1793,14 +1800,21 @@ export function buildCerroBomboliAndCityContext(
         metalness: 0.04,
       }),
     );
-    const cityRoofGeo = trackGeo(new THREE.BoxGeometry(1.06, 0.1, 1.06));
-    cityRoofGeo.translate(0, 0.05, 0);
+    const cityRoofGeo = resourcePool.getGeometry('unit_roof_cap_bottom_pivot', () => {
+      const g = new THREE.BoxGeometry(1.06, 0.1, 1.06);
+      g.translate(0, 0.05, 0);
+      return g;
+    });
     const cityRoofMat = trackMat(
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.76, metalness: 0.12 }),
     );
 
     const wallsInst = new THREE.InstancedMesh(cityWallGeo, cityWallMat, citySpecs.length);
     const roofsInst = new THREE.InstancedMesh(cityRoofGeo, cityRoofMat, citySpecs.length);
+    wallsInst.castShadow = false;
+    wallsInst.receiveShadow = false;
+    roofsInst.castShadow = false;
+    roofsInst.receiveShadow = false;
     const cColor = new THREE.Color();
 
     citySpecs.forEach((b, i) => {

@@ -11,6 +11,85 @@ export function markSharedResource<T extends THREE.BufferGeometry | THREE.Materi
 }
 
 /**
+ * Shared singleton pool of reusable base BufferGeometries and Materials across
+ * Barrio Zaracay, Cerro Bombolí, and Redondel Sueño de Bolívar so identical
+ * primitives are never duplicated in WebGL VRAM.
+ */
+export class ResourcePool {
+  private readonly geometries = new Map<string, THREE.BufferGeometry>();
+  private readonly materials = new Map<string, THREE.Material>();
+
+  getGeometry<T extends THREE.BufferGeometry>(key: string, factory: () => T): T {
+    const existing = this.geometries.get(key);
+    if (existing) return existing as T;
+    const created = markSharedResource(factory());
+    this.geometries.set(key, created);
+    return created;
+  }
+
+  getMaterial<T extends THREE.Material>(key: string, factory: () => T): T {
+    const existing = this.materials.get(key);
+    if (existing) return existing as T;
+    const created = markSharedResource(factory());
+    this.materials.set(key, created);
+    return created;
+  }
+
+  stats(): { geometries: number; materials: number } {
+    return {
+      geometries: this.geometries.size,
+      materials: this.materials.size,
+    };
+  }
+
+  disposeAll(): void {
+    for (const g of this.geometries.values()) {
+      g.dispose();
+    }
+    this.geometries.clear();
+    for (const m of this.materials.values()) {
+      m.dispose();
+    }
+    this.materials.clear();
+  }
+}
+
+export const resourcePool = new ResourcePool();
+
+/**
+ * Full scene disposal helper that traverses every outgoing Object3D, frees all
+ * BufferGeometry, Material, and owned Textures, clears render lists, and prevents
+ * GPU/RAM retention across view changes or unmount.
+ */
+export function disposeScene(
+  scene: THREE.Scene,
+  renderer?: THREE.WebGLRenderer,
+  options?: { disposeTextures?: boolean; disposeShared?: boolean },
+): void {
+  disposeObject3D(scene, {
+    disposeTextures: options?.disposeTextures ?? true,
+    disposeShared: options?.disposeShared ?? false,
+  });
+  scene.clear();
+  renderer?.renderLists.dispose();
+}
+
+/**
+ * Dev-only WebGL memory diagnostic logger (`renderer.info.memory`) verifying zero
+ * leaks and bounded geometry/texture allocations after mount or camera transitions.
+ */
+export function logWebGLMemoryStats(renderer: THREE.WebGLRenderer, label: string): void {
+  if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.DEV) {
+    const { geometries, textures } = renderer.info.memory;
+    const { calls, triangles } = renderer.info.render;
+    const pool = resourcePool.stats();
+    console.info(
+      `[WebGL Memory · ${label}] geometries=${geometries} textures=${textures} drawCalls=${calls} triangles=${triangles} pool(geo=${pool.geometries}, mat=${pool.materials})`,
+    );
+  }
+}
+
+/**
  * Immediately shrinks a temporary HTMLCanvasElement backing store so Chromium/Skia
  * releases its 2D CPU/GPU surface memory instead of holding it until GC.
  */

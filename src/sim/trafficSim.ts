@@ -52,10 +52,14 @@ export interface TrafficInitConfig {
 }
 
 export const SIGNAL_CYCLE_SEC = 18.0;
-const LANE_SEPARATION = 0.22; // Clear physical separation between opposing lanes
-const MIN_BUMPER_GAP = 0.56; // Minimum safe space between bumpers in the same lane
-const INTERSECTION_LOOKAHEAD = 1.15; // Forward yield distance at cross-streets
-const STOP_LINE_OFFSET = 0.65; // Stop cleanly BEFORE the zebra crosswalk
+/**
+ * Clear physical two-way lane offset (+/- 0.28 = 0.56 center-to-center separation):
+ * Strictly one dedicated lane per direction so opposing buses NEVER touch or clip mirrors.
+ */
+export const LANE_SEPARATION = 0.28;
+const MIN_BUMPER_GAP = 0.72; // Generous safe space between bumpers in the same lane
+const INTERSECTION_LOOKAHEAD = 1.65; // Early yield distance at cross-streets
+const STOP_LINE_OFFSET = 0.68; // Stop cleanly BEFORE the zebra crosswalk
 
 /**
  * Deterministic traffic light phase controller for EW (Av. Quito) vs NS (Av. Tsáchilas / Río Toachi) axes.
@@ -79,11 +83,11 @@ export function createTrafficVehicles(
   return configs.map((cfg) => {
     const isBus = cfg.kind === 'bus';
     const isSuv = cfg.kind === 'suv';
-    const halfLength = isBus ? 0.34 : isSuv ? 0.23 : 0.21;
-    const halfWidth = isBus ? 0.12 : 0.105;
-    const maxSpeedWorld = isBus ? 1.38 : isSuv ? 1.56 : 1.72;
+    const halfLength = isBus ? 0.36 : isSuv ? 0.23 : 0.21;
+    const halfWidth = isBus ? 0.13 : 0.105;
+    const maxSpeedWorld = isBus ? 1.32 : isSuv ? 1.54 : 1.7;
 
-    // Evenly distribute vehicles along their lane so they start well-spaced and never spawn colliding
+    // Evenly distribute vehicles along their dedicated directional lane so they never spawn colliding
     const spacing = 1 / Math.max(1, cfg.totalInLane);
     const baseT = ((cfg.slotIndexInLane + 0.32) * spacing) % 1;
     const road = roads[cfg.roadIdx];
@@ -95,7 +99,7 @@ export function createTrafficVehicles(
       t: baseT,
       dir: cfg.dir,
       maxSpeedWorld,
-      currentSpeedWorld: maxSpeedWorld * 0.8,
+      currentSpeedWorld: maxSpeedWorld * 0.78,
       laneOffset: cfg.dir * LANE_SEPARATION,
       halfLength,
       halfWidth,
@@ -125,7 +129,7 @@ function evaluatePoseOnRoad(
   const ntx = s.tx / tLen;
   const ntz = s.tz / tLen;
 
-  // Right-hand side perpendicular normal
+  // Right-hand side perpendicular normal (dir=+1 stays strictly right of centerline, dir=-1 stays strictly opposite)
   const latX = -ntz;
   const latZ = ntx;
 
@@ -142,12 +146,67 @@ function evaluatePoseOnRoad(
 }
 
 /**
- * Steps all traffic vehicles with strict collision avoidance and real traffic-light obeying:
- * 1) Opposing lanes are physically separated by +/- 0.22 units.
+ * Checks exact 2D oriented bounding-box overlap (Separating Axis Theorem) between two vehicles
+ * with an extra safety margin so buses/cars NEVER clip bumpers or sides.
+ */
+function wouldVehiclesOverlap2D(
+  ax: number,
+  az: number,
+  afx: number,
+  afz: number,
+  aHalfLen: number,
+  aHalfW: number,
+  bx: number,
+  bz: number,
+  bfx: number,
+  bfz: number,
+  bHalfLen: number,
+  bHalfW: number,
+  pad = 0.08,
+): boolean {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const maxR = aHalfLen + bHalfLen + aHalfW + bHalfW + pad * 2;
+  if (dx * dx + dz * dz > maxR * maxR) return false;
+
+  const alx = -afz;
+  const alz = afx;
+  const blx = -bfz;
+  const blz = bfx;
+
+  const aL = aHalfLen + pad;
+  const aW = aHalfW + pad;
+  const bL = bHalfLen + pad;
+  const bW = bHalfW + pad;
+
+  // Test the 4 SAT axes (vehicle A forward/lateral, vehicle B forward/lateral)
+  const axes: Array<[number, number]> = [
+    [afx, afz],
+    [alx, alz],
+    [bfx, bfz],
+    [blx, blz],
+  ];
+  for (let k = 0; k < 4; k++) {
+    const ux = axes[k][0];
+    const uz = axes[k][1];
+    const centerProj = Math.abs(dx * ux + dz * uz);
+    const rA = Math.abs(afx * ux + afz * uz) * aL + Math.abs(alx * ux + alz * uz) * aW;
+    const rB = Math.abs(bfx * ux + bfz * uz) * bL + Math.abs(blx * ux + blz * uz) * bW;
+    if (centerProj > rA + rB) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Steps all traffic vehicles with strict two-way lane separation, traffic-light obeying,
+ * cross-street yielding, and hard 2D SAT anti-collision guards:
+ * 1) Opposing lanes are physically separated by +/- 0.28 units (0.56 center-to-center; > 2.1x bus width).
  * 2) Vehicles smoothly brake and wait behind the crosswalk stop line whenever their axis has RED or YELLOW.
- * 3) Same-lane car-following maintains >= MIN_BUMPER_GAP between bumpers (forming realistic queues at red lights).
- * 4) 2D cross-street intersection yielding prevents cross-traffic collisions without deadlock.
- * 5) Vehicles smoothly brake to a halt before flooded non-bridge road sections.
+ * 3) Same-lane car-following maintains >= MIN_BUMPER_GAP between bumpers.
+ * 4) Cross-street intersection yielding gives priority to the vehicle CLOSER to clearing the conflict zone.
+ * 5) Hard 2D SAT anti-penetration step prevents any two vehicles from ever physically colliding.
  */
 export function stepTrafficVehicles(
   vehicles: TrafficVehicleState[],
@@ -201,11 +260,10 @@ export function stepTrafficVehicles(
         const forwardDist = dx * myPose.fx + dz * myPose.fz;
         const lateralDist = Math.abs(-dx * myPose.fz + dz * myPose.fx);
 
-        if (lateralDist > 0.96) continue;
+        if (lateralDist > 1.05) continue;
 
         const stopLineDist = forwardDist - STOP_LINE_OFFSET - v.halfLength;
-        // Only stop if our front bumper has NOT crossed the stop line yet (vehicles already inside clear smoothly)
-        if (stopLineDist > -0.04 && stopLineDist < 2.05) {
+        if (stopLineDist > -0.04 && stopLineDist < 2.15) {
           const state = evaluateSignalState(elapsedSec, sig.phaseOffsetSec);
           const myLight = roadAxis === 'ew' ? state.ew : state.ns;
           if (myLight === 'red' || (myLight === 'yellow' && stopLineDist > 0.2)) {
@@ -214,7 +272,7 @@ export function stepTrafficVehicles(
               shouldBrake = true;
               isSignalBlocked = true;
             } else {
-              const slowFactor = Math.max(0.06, (stopLineDist - 0.38) / 1.55);
+              const slowFactor = Math.max(0.06, (stopLineDist - 0.38) / 1.65);
               targetSpeed = Math.min(targetSpeed, v.maxSpeedWorld * slowFactor);
               shouldBrake = true;
               isSignalBlocked = true;
@@ -230,7 +288,6 @@ export function stepTrafficVehicles(
       const other = vehicles[j];
       if (!busesActive && other.kind === 'bus') continue;
       if (other.roadIdx === v.roadIdx && other.dir === v.dir) {
-        // Forward wrapped parametric distance in [0, 1)
         const deltaT =
           v.dir === 1
             ? (other.t - v.t + 1) % 1
@@ -240,16 +297,16 @@ export function stepTrafficVehicles(
         if (bumperGap < MIN_BUMPER_GAP) {
           targetSpeed = 0;
           shouldBrake = true;
-        } else if (bumperGap < MIN_BUMPER_GAP * 2.4) {
-          const factor = (bumperGap - MIN_BUMPER_GAP) / (MIN_BUMPER_GAP * 1.4);
-          targetSpeed = Math.min(targetSpeed, v.maxSpeedWorld * Math.max(0.15, factor));
+        } else if (bumperGap < MIN_BUMPER_GAP * 2.5) {
+          const factor = (bumperGap - MIN_BUMPER_GAP) / (MIN_BUMPER_GAP * 1.5);
+          targetSpeed = Math.min(targetSpeed, v.maxSpeedWorld * Math.max(0.12, factor));
           shouldBrake = true;
         }
       }
     }
 
     // 3. 2D cross-street intersection collision avoidance (skip same-road vehicles:
-    // same-lane following is handled above and opposing lanes are physically separated by 2*LANE_SEPARATION)
+    // same-lane following is handled above and opposing lanes are strictly separated by 2*LANE_SEPARATION = 0.56)
     if (targetSpeed > 0.01) {
       for (let j = 0; j < vehicles.length; j++) {
         if (i === j) continue;
@@ -261,7 +318,7 @@ export function stepTrafficVehicles(
         const dx = otherPose.x - myPose.x;
         const dz = otherPose.z - myPose.z;
         const dist = Math.hypot(dx, dz);
-        const safeEnvelope = v.halfLength + other.halfLength + 0.52;
+        const safeEnvelope = v.halfLength + other.halfLength + 0.85;
         if (dist > INTERSECTION_LOOKAHEAD + other.halfLength) continue;
 
         // Project relative vector into my forward/lateral frame
@@ -269,17 +326,21 @@ export function stepTrafficVehicles(
         const lateralProj = Math.abs(-dx * myPose.fz + dz * myPose.fx);
 
         // Is the other vehicle ahead of me within my swept path?
-        const sweptHalfWidth = v.halfWidth + other.halfWidth + 0.22;
-        if (forwardProj > -0.05 && forwardProj < safeEnvelope && lateralProj < sweptHalfWidth) {
-          // Check if the other vehicle also sees me directly ahead (potential symmetric cross-deadlock)
+        const sweptHalfWidth = v.halfWidth + other.halfWidth + 0.34;
+        if (forwardProj > -0.1 && forwardProj < safeEnvelope && lateralProj < sweptHalfWidth) {
+          // Check if the other vehicle also sees me ahead (symmetric approach -> closer one clears first!)
           const otherForwardProj = -dx * otherPose.fx - dz * otherPose.fz;
-          const otherSeesMe = otherForwardProj > 0.05 && otherForwardProj < safeEnvelope;
+          const otherLateralProj = Math.abs(dx * otherPose.fz - dz * otherPose.fx);
+          const otherSeesMe =
+            otherForwardProj > 0.05 &&
+            otherForwardProj < safeEnvelope &&
+            otherLateralProj < sweptHalfWidth;
 
-          // Yield unless we are closer to clearing the intersection OR win deterministic ID tie-break
+          // Priority goes to the vehicle CLOSER to clearing the conflict zone (or deterministic ID tie-break)
           const iHavePriority =
             otherSeesMe &&
-            (forwardProj > otherForwardProj + 0.14 ||
-              (Math.abs(forwardProj - otherForwardProj) <= 0.14 && v.id < other.id));
+            (forwardProj < otherForwardProj - 0.12 ||
+              (Math.abs(forwardProj - otherForwardProj) <= 0.12 && v.id < other.id));
 
           if (!iHavePriority) {
             targetSpeed = 0;
@@ -291,7 +352,7 @@ export function stepTrafficVehicles(
     }
 
     // 4. Smooth acceleration & braking kinematics
-    const accelRate = targetSpeed < v.currentSpeedWorld ? 6.8 : 3.4;
+    const accelRate = targetSpeed < v.currentSpeedWorld ? 8.2 : 3.2;
     const diff = targetSpeed - v.currentSpeedWorld;
     const maxStep = accelRate * dt;
     if (Math.abs(diff) <= maxStep) {
@@ -300,22 +361,69 @@ export function stepTrafficVehicles(
       v.currentSpeedWorld += Math.sign(diff) * maxStep;
     }
 
-    const advanceWorld = v.currentSpeedWorld * dt;
-    v.t = ((v.t + (v.dir * advanceWorld) / roadLen) % 1 + 1) % 1;
-    v.wheelAngle += advanceWorld / 0.042; // realistic wheel radius spin
+    let advanceWorld = v.currentSpeedWorld * dt;
+    let candT = ((v.t + (v.dir * advanceWorld) / roadLen) % 1 + 1) % 1;
+    let nextPose = evaluatePoseOnRoad(road, candT, v.dir, v.laneOffset);
+
+    // 5. Hard 2D SAT anti-collision guard: never advance into physical contact with any other vehicle
+    if (advanceWorld > 0.0001) {
+      let blockedByOverlap = false;
+      for (let j = 0; j < vehicles.length; j++) {
+        if (i === j) continue;
+        const other = vehicles[j];
+        if (!busesActive && other.kind === 'bus') continue;
+        // Opposing lane on same road is strictly divided; check same-lane & cross-street overlaps
+        if (other.roadIdx === v.roadIdx && other.dir !== v.dir) continue;
+        const otherPose = poses[j];
+        const wouldHit = wouldVehiclesOverlap2D(
+          nextPose.x,
+          nextPose.z,
+          nextPose.fx,
+          nextPose.fz,
+          v.halfLength,
+          v.halfWidth,
+          otherPose.x,
+          otherPose.z,
+          otherPose.fx,
+          otherPose.fz,
+          other.halfLength,
+          other.halfWidth,
+          0.08,
+        );
+        if (wouldHit) {
+          // Only block if moving closer to the other vehicle
+          const curDistSq = (otherPose.x - myPose.x) ** 2 + (otherPose.z - myPose.z) ** 2;
+          const nextDistSq = (otherPose.x - nextPose.x) ** 2 + (otherPose.z - nextPose.z) ** 2;
+          if (nextDistSq <= curDistSq + 1e-4) {
+            blockedByOverlap = true;
+            break;
+          }
+        }
+      }
+      if (blockedByOverlap) {
+        advanceWorld = 0;
+        v.currentSpeedWorld = 0;
+        shouldBrake = true;
+        candT = v.t;
+        nextPose = myPose;
+      }
+    }
+
+    v.t = candT;
+    v.wheelAngle += advanceWorld / 0.042;
     v.braking = shouldBrake || v.currentSpeedWorld < 0.08;
     v.floodStopped = isFloodBlocked;
     v.signalStopped = isSignalBlocked && v.currentSpeedWorld < 0.1;
 
-    const nextPose = evaluatePoseOnRoad(road, v.t, v.dir, v.laneOffset);
     v.x = nextPose.x;
     v.z = nextPose.z;
     v.yaw = nextPose.yaw;
+    poses[i] = nextPose;
   }
 }
 
 /**
- * Helper for unit testing & verification: returns the minimum center-to-center distance
+ * Helper for unit testing & verification: returns the minimum center-to-center clearance
  * between any two vehicles in world units.
  */
 export function computeMinVehicleClearance(vehicles: TrafficVehicleState[]): number {

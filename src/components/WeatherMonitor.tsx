@@ -7,10 +7,14 @@ import {
   ZARACAY_DEFAULT_POINT,
 } from '../data/santoDomingoData';
 import { buildConditionsFromWeatherDay, classifyInamhiLitoral, computeHydrologySummary } from '../sim/inamhi';
-import { buildSantoDomingoTerrain, estimateHydraulicGeometry, latLonToGrid, runBathtubFloodFill } from '../sim/hydrology';
+import { buildSantoDomingoTerrain, latLonToGrid, runBathtubFloodFill } from '../sim/hydrology';
 import { findSafeEvacuationRoute } from '../sim/routing';
 
-type ForecastDay = WeatherDayForecast & { inamhi?: ReturnType<typeof classifyInamhiLitoral> };
+type ForecastDay = WeatherDayForecast & {
+  inamhi?: ReturnType<typeof classifyInamhiLitoral>;
+  hourlyPrecipitationMm?: number[];
+  hourlyForecastTimes?: string[];
+};
 type ForecastPayload = { source?: 'live' | 'cache'; days?: ForecastDay[]; updatedAt?: string };
 
 function assessForecast(day: ForecastDay | undefined) {
@@ -142,9 +146,8 @@ export function WeatherMonitor({ onHome, onSimulator }: { onHome: () => void; on
   };
   const routePlan = useMemo(() => {
     if (!live || !day) return null;
-    const geometry = estimateHydraulicGeometry(terrain);
-    const conditions = buildConditionsFromWeatherDay(day.precipitationMm, day.soilMoisturePct, 25, 25, day.hourlyPrecipitationMm);
-    const hydrology = computeHydrologySummary(conditions, geometry);
+    const conditions = buildConditionsFromWeatherDay(day.precipitationMm, day.soilMoisturePct, 25, 25);
+    const hydrology = computeHydrologySummary(conditions);
     const flood = runBathtubFloodFill(terrain, hydrology.riverRiseM);
     const start = latLonToGrid(ZARACAY_DEFAULT_POINT.lat, ZARACAY_DEFAULT_POINT.lon, terrain.bounds, terrain.rows, terrain.cols);
     const route = findSafeEvacuationRoute(terrain, flood, start.row, start.col, SHELTERS);

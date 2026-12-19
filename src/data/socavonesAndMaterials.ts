@@ -18,6 +18,51 @@ export interface SocavonRecord {
   cause: string;
   source: string;
   recommendedMaterialIds: string[];
+  /** True when located in the extended Santo Domingo metro context outside CORRIDOR_BOUNDS (e.g., Redondel Sueño de Bolívar) */
+  isMetroExternal?: boolean;
+  /** Optional explicit 3D world anchor [x, y, z] for extended metro landmarks */
+  worldPos?: [number, number, number];
+}
+
+export interface SocavonPointDanger {
+  inDanger: boolean;
+  socavon: SocavonRecord | null;
+  distanceM: number;
+}
+
+/**
+ * Evaluates whether a clicked GPS coordinate (or 3D map point) sits inside or immediately
+ * beside an active (unrepaired) sinkhole (socavón), classifying it as DANGER (PELIGRO).
+ */
+export function detectSocavonDangerAtPoint(
+  lat: number,
+  lon: number,
+  socavones: SocavonRecord[],
+  repairedIds: string[],
+  defaultRadiusM = 38,
+): SocavonPointDanger {
+  const repairedSet = new Set(repairedIds);
+  const cosLat = Math.cos((lat * Math.PI) / 180);
+  let nearestSoc: SocavonRecord | null = null;
+  let nearestDistM = Infinity;
+
+  for (const soc of socavones) {
+    if (repairedSet.has(soc.id)) continue;
+    const dx = (lon - soc.lon) * 111_320 * cosLat;
+    const dz = (lat - soc.lat) * 111_320;
+    const distM = Math.hypot(dx, dz);
+    const effectiveRadiusM = Math.max(defaultRadiusM, soc.diameterM * 3.0);
+    if (distM <= effectiveRadiusM && distM < nearestDistM) {
+      nearestDistM = distM;
+      nearestSoc = soc;
+    }
+  }
+
+  return {
+    inDanger: nearestSoc !== null,
+    socavon: nearestSoc,
+    distanceM: nearestSoc ? Math.round(nearestDistM) : Infinity,
+  };
 }
 
 export interface RepairMaterialItem {
@@ -63,6 +108,22 @@ export interface StructuralEvaluationResult {
  * Coordinates are calibrated to CORRIDOR_BOUNDS, BRIDGES, and STREET_SEGMENTS.
  */
 export const ZARACAY_SOCAVONES: SocavonRecord[] = [
+  {
+    id: 'socavon_sueno_bolivar',
+    name: 'Redondel Sueño de Bolívar · Flota Imbabura',
+    street: 'Av. Abraham Calazacón / Redondel Sueño de Bolívar',
+    lat: -0.25352,
+    lon: -79.19665,
+    severity: 'critico',
+    depthM: 6.5,
+    diameterM: 12.0,
+    cause:
+      'Caso real (Flota Imbabura Disco 34 · placa IAA-2586): colapso súbito del colector pluvial profundo bajo la calzada junto al Redondel Sueño de Bolívar tras lluvias intensas.',
+    source: 'Caso real Santo Domingo / Punto de Noticia / RTU',
+    recommendedMaterialIds: ['tensar_interax', 'ideal_gaviones', 'holcim_hormigon', 'maccaferri_geotextil'],
+    isMetroExternal: true,
+    worldPos: [-65.65, 0.696, -0.73],
+  },
   {
     id: 'socavon_puente_toachi',
     name: 'Acceso Sur Puente Av. Río Toachi',

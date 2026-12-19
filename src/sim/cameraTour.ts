@@ -193,9 +193,16 @@ export function sanitizeCameraGoal(
   sampleGroundY: (x: number, z: number) => number,
   minGroundClearance = 1.25,
   minOrbitDistance = 2.6,
+  allowExtendedMetro = false,
 ): { pos: Vec3Tuple; target: Vec3Tuple } {
   const tGround = sampleGroundY(rawTarget[0], rawTarget[2]);
-  const target = clampTargetToCorridor(rawTarget[0], rawTarget[1], rawTarget[2], tGround);
+  const target = clampTargetToCorridor(
+    rawTarget[0],
+    rawTarget[1],
+    rawTarget[2],
+    tGround,
+    allowExtendedMetro,
+  );
 
   let px = rawPos[0];
   let py = rawPos[1];

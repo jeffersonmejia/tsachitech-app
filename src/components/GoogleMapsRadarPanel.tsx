@@ -24,7 +24,8 @@ import {
 } from '../data/santoDomingoData';
 import { latLonToGrid, type TerrainModel } from '../sim/hydrology';
 import type { EvacuationRouteResult } from '../sim/routing';
-import type { SocavonRecord } from '../data/socavonesAndMaterials';
+import type { SocavonPointDanger, SocavonRecord } from '../data/socavonesAndMaterials';
+import type { BusSocavonTelemetry } from '../sim/busSocavonScenario';
 
 interface GoogleMapsRadarPanelProps {
   open: boolean;
@@ -38,6 +39,7 @@ interface GoogleMapsRadarPanelProps {
     lon: number;
     label: string;
   };
+  selectedPointSocavonDanger?: SocavonPointDanger;
   route: EvacuationRouteResult;
   riverRiseM: number;
   isFloodAlert?: boolean;
@@ -45,6 +47,7 @@ interface GoogleMapsRadarPanelProps {
   socavones?: SocavonRecord[];
   repairedSocavonIds?: string[];
   onSelectSocavon?: (socavon: SocavonRecord) => void;
+  busScenario?: BusSocavonTelemetry | null;
 }
 
 const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';
@@ -261,6 +264,7 @@ export function GoogleMapsRadarPanel({
   terrain,
   shelters,
   selectedPoint,
+  selectedPointSocavonDanger,
   route,
   riverRiseM,
   isFloodAlert = false,
@@ -268,11 +272,13 @@ export function GoogleMapsRadarPanel({
   socavones = [],
   repairedSocavonIds = [],
   onSelectSocavon,
+  busScenario = null,
 }: GoogleMapsRadarPanelProps) {
-  const [mapType, setMapType] = useState<'roadmap' | 'hybrid'>('roadmap');
+  const [mapType, setMapType] = useState<'hybrid' | 'terrain' | 'roadmap'>('hybrid');
   const [recenterSignal, setRecenterSignal] = useState(0);
 
-  const isRedState = isFloodAlert || riverRiseM >= 1.8 || route.isStartFlooded;
+  const isPointDanger = Boolean(selectedPointSocavonDanger?.inDanger) || route.isStartFlooded;
+  const isRedState = isFloodAlert || riverRiseM >= 1.8 || isPointDanger;
 
   const routePathCoords = useMemo(
     () => route.path.map((pt) => ({ lat: pt.lat, lng: pt.lon })),
@@ -306,31 +312,31 @@ export function GoogleMapsRadarPanel({
       aria-label="Radar circular Google Maps Barrio Zaracay"
       className="pointer-events-none absolute left-4 bottom-4 z-30 flex flex-col items-start gap-2"
     >
-      {/* Expanded Circular iOS 27 Liquid Glass Radar Minimap */}
+      {/* Expanded Circular Minimalist Obsidian Radar Minimap */}
       {open ? (
         <div className="pointer-events-auto relative flex flex-col items-center">
-          {/* Circular Liquid Glass Bezel — shifts to crimson Liquid Glass on flood alert */}
+          {/* Circular Black Bezel — shifts to deep crimson accent on flood alert */}
           <div
-            className={`relative w-[226px] h-[226px] sm:w-[256px] sm:h-[256px] rounded-full p-2 backdrop-blur-2xl backdrop-saturate-[190%] transition-all duration-300 ${
+            className={`relative w-[224px] h-[224px] sm:w-[248px] sm:h-[248px] rounded-full p-1.5 transition-all duration-300 ${
               isRedState
-                ? 'bg-rose-500/55 border border-rose-200/80 ring-4 ring-rose-500/25 shadow-[0_22px_54px_-10px_rgba(225,29,72,0.52),inset_0_1px_1px_rgba(255,255,255,0.65)]'
-                : 'bg-white/48 border border-white/75 shadow-[0_22px_54px_-12px_rgba(15,23,42,0.34),inset_0_1px_1px_rgba(255,255,255,0.92),inset_0_-1px_1px_rgba(255,255,255,0.3)]'
+                ? 'bg-[#16070B]/95 border border-rose-500/75 ring-4 ring-rose-500/20 shadow-[0_22px_54px_-10px_rgba(225,29,72,0.52)]'
+                : 'bg-[#090B10]/95 border border-white/15 shadow-[0_22px_54px_-12px_rgba(0,0,0,0.75)]'
             }`}
           >
-            {/* Top Compass / Alert Indicator in Liquid Glass */}
+            {/* Top Compass / Alert Indicator in Minimalist Black */}
             <span
               aria-hidden="true"
-              className={`absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 px-2.5 py-0.5 rounded-full text-[9.5px] font-semibold tracking-wide backdrop-blur-xl border shadow-sm transition-colors ${
+              className={`absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 px-2.5 py-0.5 rounded-full text-[9.5px] font-semibold tracking-wide border shadow-md transition-colors ${
                 isRedState
-                  ? 'bg-rose-600/90 text-white border-rose-200/80'
-                  : 'bg-white/82 text-[#0B1220] border-white/85'
+                  ? 'bg-rose-600 text-white border-rose-400/70'
+                  : 'bg-[#090B10] text-white/90 border-white/18'
               }`}
             >
               {isRedState ? 'Alerta' : 'N'}
             </span>
 
             {/* Clipped Circular Live Google Map */}
-            <div className="relative w-full h-full rounded-full overflow-hidden bg-slate-100 ring-1 ring-black/10">
+            <div className="relative w-full h-full rounded-full overflow-hidden bg-[#0B0E14] ring-1 ring-white/10">
               {GOOGLE_MAPS_API_KEY ? (
                 <APIProvider
                   apiKey={GOOGLE_MAPS_API_KEY}
@@ -355,20 +361,20 @@ export function GoogleMapsRadarPanel({
                       routePathCoords={routePathCoords}
                       riverRiseM={riverRiseM}
                       isFloodAlert={isRedState}
-                      isStartFlooded={route.isStartFlooded}
+                      isStartFlooded={isPointDanger}
                       selectedLat={selectedPoint.lat}
                       selectedLon={selectedPoint.lon}
                       recenterSignal={recenterSignal}
                     />
 
-                    {/* Active User Point Marker — turns red when flooded */}
+                    {/* Active User Point Marker — turns red when flooded OR on a socavón */}
                     <AdvancedMarker
                       position={{ lat: selectedPoint.lat, lng: selectedPoint.lon }}
                       title={`Tu ubicación: ${selectedPoint.label}`}
                       zIndex={40}
                     >
                       <Pin
-                        background={route.isStartFlooded || isRedState ? '#DC2626' : '#007AFF'}
+                        background={isPointDanger || isRedState ? '#DC2626' : '#007AFF'}
                         borderColor="#FFFFFF"
                         glyphColor="#FFFFFF"
                         scale={0.98}
@@ -421,33 +427,67 @@ export function GoogleMapsRadarPanel({
                         </AdvancedMarker>
                       );
                     })}
+
+                    {/* Live Approaching / Braking Bus Marker during Sinkhole Prevention Scenario */}
+                    {busScenario?.active && (
+                      <AdvancedMarker
+                        position={{ lat: busScenario.lat, lng: busScenario.lon }}
+                        title={`Flota Imbabura (Disco 34 · IAA-2586) · ${Math.round(busScenario.speedKmh)} km/h (${busScenario.distanceToHoleM.toFixed(1)} m al socavón)`}
+                        zIndex={55}
+                      >
+                        <Pin
+                          background={
+                            busScenario.phase === 'stopped_safe'
+                              ? '#10B981'
+                              : busScenario.phase === 'alert_braking' ||
+                                  busScenario.phase === 'collapsing' ||
+                                  busScenario.phase === 'fallen_in_hole'
+                                ? '#EF4444'
+                                : '#38BDF8'
+                          }
+                          borderColor="#FFFFFF"
+                          glyphColor="#090B10"
+                          scale={1.08}
+                        />
+                      </AdvancedMarker>
+                    )}
                   </GoogleMap>
                 </APIProvider>
               ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center p-5 text-center text-[11px] text-slate-600 gap-1.5">
-                  <MapPin className="w-4 h-4 text-[#007AFF]" aria-hidden="true" />
-                  <p className="font-semibold text-[#0B1220]">Radar Google Maps</p>
+                <div className="w-full h-full flex flex-col items-center justify-center p-5 text-center text-[11px] text-white/60 gap-1.5 bg-[#090B10]">
+                  <MapPin className="w-4 h-4 text-sky-400" aria-hidden="true" />
+                  <p className="font-semibold text-white">Radar Tierra</p>
                 </div>
               )}
             </div>
 
-            {/* Compact Floating Liquid Glass Circular Controls along the Right Bezel */}
+            {/* Compact Minimalist Black Controls along the Right Bezel */}
             <div className="absolute -right-2.5 top-7 z-20 flex flex-col gap-1.5">
               <button
                 type="button"
                 onClick={onToggleOpen}
                 title="Ocultar radar"
                 aria-label="Ocultar radar Google Maps"
-                className="w-8 h-8 rounded-full bg-white/78 hover:bg-white/95 backdrop-blur-xl backdrop-saturate-[180%] border border-white/80 shadow-[0_6px_16px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.95)] flex items-center justify-center text-[#0B1220] transition-all duration-150 active:scale-[0.94] cursor-pointer"
+                className="w-7 h-7 rounded-full bg-[#090B10]/95 hover:bg-[#161B26] border border-white/15 shadow-lg flex items-center justify-center text-white/85 hover:text-white transition-all duration-150 active:scale-[0.94] cursor-pointer"
               >
-                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
               <button
                 type="button"
-                onClick={() => setMapType((m) => (m === 'roadmap' ? 'hybrid' : 'roadmap'))}
-                title={mapType === 'roadmap' ? 'Cambiar a vista Satélite' : 'Cambiar a vista Calles'}
+                onClick={() =>
+                  setMapType((m) =>
+                    m === 'hybrid' ? 'terrain' : m === 'terrain' ? 'roadmap' : 'hybrid',
+                  )
+                }
+                title={
+                  mapType === 'hybrid'
+                    ? 'Modo Tierra · Cambiar a Relieve'
+                    : mapType === 'terrain'
+                      ? 'Modo Relieve · Cambiar a Calles'
+                      : 'Modo Calles · Cambiar a Tierra'
+                }
                 aria-label="Cambiar tipo de mapa"
-                className="w-8 h-8 rounded-full bg-white/78 hover:bg-white/95 backdrop-blur-xl backdrop-saturate-[180%] border border-white/80 shadow-[0_6px_16px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.95)] flex items-center justify-center text-[#007AFF] transition-all duration-150 active:scale-[0.94] cursor-pointer"
+                className="w-7 h-7 rounded-full bg-[#090B10]/95 hover:bg-[#161B26] border border-white/15 shadow-lg flex items-center justify-center text-sky-400 hover:text-sky-300 transition-all duration-150 active:scale-[0.94] cursor-pointer"
               >
                 <Layers className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
@@ -456,47 +496,47 @@ export function GoogleMapsRadarPanel({
                 onClick={() => setRecenterSignal((n) => n + 1)}
                 title="Centrar en tu marcador"
                 aria-label="Centrar radar en tu marcador"
-                className="w-8 h-8 rounded-full bg-white/78 hover:bg-white/95 backdrop-blur-xl backdrop-saturate-[180%] border border-white/80 shadow-[0_6px_16px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.95)] flex items-center justify-center text-[#0B1220] transition-all duration-150 active:scale-[0.94] cursor-pointer"
+                className="w-7 h-7 rounded-full bg-[#090B10]/95 hover:bg-[#161B26] border border-white/15 shadow-lg flex items-center justify-center text-white/85 hover:text-white transition-all duration-150 active:scale-[0.94] cursor-pointer"
               >
                 <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
           </div>
 
-          {/* Slim Bottom Liquid Glass Street Tag tucked cleanly under the circular radar */}
+          {/* Slim Minimalist Black Street Tag tucked cleanly under the circular radar */}
           <div
-            className={`mt-2 px-3.5 py-1.5 rounded-full backdrop-blur-2xl backdrop-saturate-[190%] border flex items-center gap-1.5 max-w-[240px] transition-all duration-200 ${
+            className={`mt-2 px-3 py-1 rounded-full border flex items-center gap-1.5 max-w-[232px] transition-all duration-200 ${
               isRedState
-                ? 'bg-rose-600/85 border-rose-200/75 text-white shadow-[0_10px_26px_rgba(225,29,72,0.38),inset_0_1px_0_rgba(255,255,255,0.45)]'
-                : 'bg-white/72 border-white/75 text-[#0B1220] shadow-[0_10px_28px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.92)]'
+                ? 'bg-rose-600/95 border-rose-400/60 text-white shadow-lg'
+                : 'bg-[#090B10]/95 border-white/14 text-white/90 shadow-lg'
             }`}
           >
             <MapPin
-              className={`w-3 h-3 shrink-0 ${isRedState ? 'text-white' : 'text-[#007AFF]'}`}
+              className={`w-3 h-3 shrink-0 ${isRedState ? 'text-white' : 'text-sky-400'}`}
               aria-hidden="true"
             />
-            <span className="text-[11px] font-semibold truncate">{selectedPoint.label}</span>
+            <span className="text-[10.5px] font-medium truncate">{selectedPoint.label}</span>
           </div>
         </div>
       ) : (
-        /* Collapsed Bottom-Left Liquid Glass Pill Button */
+        /* Collapsed Bottom-Left Black Pill Button */
         <button
           type="button"
           onClick={onToggleOpen}
           aria-expanded={open}
-          className={`pointer-events-auto inline-flex items-center gap-2 px-4 py-2.5 backdrop-blur-2xl backdrop-saturate-[190%] border rounded-full text-xs font-semibold transition-all duration-150 active:scale-[0.97] cursor-pointer ${
+          className={`pointer-events-auto inline-flex items-center gap-2 px-3.5 py-2 border rounded-full text-[11.5px] font-semibold transition-all duration-150 active:scale-[0.97] cursor-pointer shadow-lg ${
             isRedState
-              ? 'bg-rose-600/85 border-rose-200/75 text-white hover:bg-rose-600 shadow-[0_12px_30px_rgba(225,29,72,0.42),inset_0_1px_0_rgba(255,255,255,0.45)]'
-              : 'bg-white/70 border-white/65 text-[#0B1220] hover:bg-white/85 shadow-[0_14px_40px_-8px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.9)]'
+              ? 'bg-rose-600/95 border-rose-400/60 text-white hover:bg-rose-600'
+              : 'bg-[#090B10]/95 border-white/15 text-white hover:bg-[#141822]'
           }`}
         >
           <Radar
-            className={`w-4 h-4 ${isRedState ? 'text-white' : 'text-[#007AFF]'}`}
+            className={`w-3.5 h-3.5 ${isRedState ? 'text-white' : 'text-sky-400'}`}
             aria-hidden="true"
           />
           <span>{isRedState ? 'Radar · Alerta' : 'Radar'}</span>
           <ChevronRight
-            className={`w-3.5 h-3.5 ${isRedState ? 'text-rose-100' : 'text-slate-600'}`}
+            className={`w-3.5 h-3.5 ${isRedState ? 'text-rose-100' : 'text-white/55'}`}
             aria-hidden="true"
           />
         </button>

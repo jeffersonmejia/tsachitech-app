@@ -731,6 +731,7 @@ export function createRealisticVehicleRig(
   kind: VehicleKind,
   bodyHex: number,
   textures: ZaracayTextureBundle,
+  livery: 'ejecutrans' | 'flota_imbabura' = 'ejecutrans',
 ): VehicleRig {
   const group = new THREE.Group();
   const wheels: THREE.Object3D[] = [];
@@ -760,34 +761,35 @@ export function createRealisticVehicleRig(
   group.add(headlightBeam);
 
   if (kind === 'bus') {
-    // Authentic Santo Domingo urban bus: CIA. EJECUTRANS S.A. (Hino 500 body with natural automotive lacquer)
+    const isFlotaImbabura = livery === 'flota_imbabura';
+    // Authentic Santo Domingo bus: Flota Imbabura interprovincial coach OR Cia. Ejecutrans urban bus
     const busSideMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      map: textures.busEjecutransSide,
-      roughness: 0.36,
+      map: isFlotaImbabura ? textures.busFlotaImbaburaSide : textures.busEjecutransSide,
+      roughness: 0.34,
       metalness: 0.16,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.24,
-      envMapIntensity: 0.72,
+      clearcoat: 0.58,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 0.75,
     });
     const busRoofMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      map: textures.busEjecutransRoof,
-      roughness: 0.62,
+      map: isFlotaImbabura ? textures.busFlotaImbaburaRoof : textures.busEjecutransRoof,
+      roughness: 0.58,
       metalness: 0.08,
-      envMapIntensity: 0.35,
+      envMapIntensity: 0.38,
     });
     const busFrontMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      map: textures.busEjecutransFront,
-      roughness: 0.28,
+      map: isFlotaImbabura ? textures.busFlotaImbaburaFront : textures.busEjecutransFront,
+      roughness: 0.26,
       metalness: 0.18,
-      clearcoat: 0.68,
-      clearcoatRoughness: 0.18,
-      envMapIntensity: 0.85,
+      clearcoat: 0.7,
+      clearcoatRoughness: 0.16,
+      envMapIntensity: 0.88,
     });
     const busRearMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf24c1e,
+      color: isFlotaImbabura ? 0x1d4ed8 : 0xf24c1e,
       roughness: 0.42,
       metalness: 0.16,
       clearcoat: 0.5,
@@ -800,12 +802,12 @@ export function createRealisticVehicleRig(
       metalness: 0.2,
     });
     const mirrorHousingMat = new THREE.MeshStandardMaterial({
-      color: 0xea3c19,
-      roughness: 0.35,
-      metalness: 0.25,
+      color: isFlotaImbabura ? 0xf8fafc : 0xea3c19,
+      roughness: 0.32,
+      metalness: 0.24,
     });
     const mirrorArmMat = new THREE.MeshStandardMaterial({
-      color: 0x1a2d6d,
+      color: isFlotaImbabura ? 0x1e3a8a : 0x1a2d6d,
       roughness: 0.4,
       metalness: 0.35,
     });
@@ -818,10 +820,14 @@ export function createRealisticVehicleRig(
 
     // Main sculpted bus chassis hull (BoxGeometry face order: +X, -X, +Y, -Y, +Z front, -Z rear)
     const busBody = new THREE.Mesh(
-      new THREE.BoxGeometry(0.255, 0.265, 0.78),
+      new THREE.BoxGeometry(
+        isFlotaImbabura ? 0.265 : 0.255,
+        isFlotaImbabura ? 0.295 : 0.265,
+        isFlotaImbabura ? 0.85 : 0.78,
+      ),
       [busSideMat, busSideMat, busRoofMat, busUnderMat, busFrontMat, busRearMat],
     );
-    busBody.position.y = 0.185;
+    busBody.position.y = isFlotaImbabura ? 0.2 : 0.185;
     group.add(busBody);
 
     // Sleek dark aerodynamic upper front brow + 4 glowing amber roof clearance lights (photo #3)

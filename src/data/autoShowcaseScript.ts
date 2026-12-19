@@ -43,11 +43,11 @@ export interface AutoShowcaseChapter {
   action: AutoShowcaseAction;
 }
 
-/** Idle delay on Cerro Bombolí before launching the 5-minute automatic showcase */
+/** Idle delay on Cerro Bombolí before launching the 4m30s automatic showcase */
 export const AUTO_IDLE_START_SEC = 7;
 
-/** Exact duration of the automated presentation mode: 5 minutes (300 seconds) */
-export const AUTO_SHOWCASE_TOTAL_SEC = 300;
+/** Exact duration of the automated presentation mode: 4 minutes 30 seconds (270 seconds) */
+export const AUTO_SHOWCASE_TOTAL_SEC = 270;
 
 /** Full APA 7th edition reference list shown on the closing slide */
 export const SHOWCASE_APA_REFERENCES: ApaReferenceItem[] = [
@@ -137,7 +137,7 @@ interface RawChapterDef {
 const RAW_CHAPTERS: RawChapterDef[] = [
   {
     id: 'bomboli_zaracay',
-    durationSec: 22,
+    durationSec: 20,
     kicker: 'Río Pove · Barrio Zaracay',
     title: 'Río Pove: del pronóstico a la mitigación temprana',
     body: 'Iniciamos sobre el cauce urbano del Río Pove en Barrio Zaracay. El pronóstico pluvial oficial ya existe (INAMHI, 2024); esta propuesta lo convierte en obras de contención, reparación de socavones y rutas seguras.',
@@ -153,7 +153,7 @@ const RAW_CHAPTERS: RawChapterDef[] = [
   },
   {
     id: 'hidrografia_pove',
-    durationSec: 24,
+    durationSec: 22,
     kicker: 'Hidrografía del Río Pove',
     title: 'Conexión urbana hacia el Chigüilpe y Esmeraldas',
     body: 'El Río Pove cruza el centro urbano de este a oeste, confluye en el Río Chigüilpe y drena a la macrocuenca del Río Esmeraldas (MAATE, 2023). Al estrecharse puentes y alcantarillas, el caudal se represa sobre las riberas.',
@@ -174,7 +174,7 @@ const RAW_CHAPTERS: RawChapterDef[] = [
   },
   {
     id: 'nino_moderado',
-    durationSec: 24,
+    durationSec: 22,
     kicker: 'El Niño Moderado',
     title: 'Suelo saturado y ductos obstruidos',
     body: 'Con 46 mm en 24 h y ductos al 35% de sedimentos, el suelo arcilloso pierde absorción y el cauce sube +1.7 m (GAD Santo Domingo & EPMAPA-SD, 2024). El radar traza rutas peatonales secas sin cruzar puentes.',
@@ -190,7 +190,7 @@ const RAW_CHAPTERS: RawChapterDef[] = [
   },
   {
     id: 'nino_fuerte',
-    durationSec: 24,
+    durationSec: 22,
     kicker: 'El Niño Fuerte',
     title: 'Impacto crítico sin obras de contención',
     body: 'Lluvias sobre 70 mm y alcantarillas tapadas al 55% elevan el Pove casi +3 m, socavan estribos e invaden viviendas ribereñas (SNGR, 2024). A continuación ensamblamos en 3D la contención adaptada al suelo local.',
@@ -206,7 +206,7 @@ const RAW_CHAPTERS: RawChapterDef[] = [
   },
   {
     id: 'materiales_contencion',
-    durationSec: 34,
+    durationSec: 30,
     kicker: 'Obra 3D · Pasos 1 y 2',
     title: 'Geotextil, colchón Reno y gaviones PVC',
     body: 'En arcillas expansivas el hormigón rígido se agrieta; en cambio, geotextil no tejido, colchón Reno y gaviones de malla triple torsión PVC con piedra bola local drenan presión hidrostática y se adaptan al talud (ASTM International, 2022).',
@@ -230,7 +230,7 @@ const RAW_CHAPTERS: RawChapterDef[] = [
   },
   {
     id: 'desagues_municipio',
-    durationSec: 26,
+    durationSec: 23,
     kicker: 'Obra 3D · Paso 3',
     title: 'Clapetas antirretorno y drenaje permeable',
     body: 'Instalamos compuertas tipo clapeta en descargas pluviales para impedir reflujo, rejillas autolimpiantes y zanjas con adoquín permeable (GAD Santo Domingo & EPMAPA-SD, 2024). Limpiar ductos al 8% abate el pico de crecida.',
@@ -252,7 +252,7 @@ const RAW_CHAPTERS: RawChapterDef[] = [
   },
   {
     id: 'referentes_europa_asia',
-    durationSec: 26,
+    durationSec: 23,
     kicker: 'Obra 3D · Paso 4',
     title: 'Parque lineal inundable y plaza-estanque',
     body: 'Aplicando Room for the River de Países Bajos y el parque Bishan-Ang Mo Kio de Singapur, integramos terrazas verdes y una plaza-estanque que retiene tormentas y sirve al barrio en clima seco (Rijkswaterstaat, 2019; PUB, 2022).',
@@ -274,7 +274,7 @@ const RAW_CHAPTERS: RawChapterDef[] = [
   },
   {
     id: 'referentes_dinamarca_latam',
-    durationSec: 24,
+    durationSec: 22,
     kicker: 'Obra 3D · Paso 5',
     title: 'Sensores solares SIATA frente a megaobras',
     body: 'Copenhague ahorró más de $200M USD con drenaje verde frente a túneles grises (City of Copenhagen & HOFOR, 2015), y Medellín demostró que sensores ultrasónicos solares con sirenas comunitarias salvan vidas (SIATA, 2024).',
@@ -296,7 +296,7 @@ const RAW_CHAPTERS: RawChapterDef[] = [
   },
   {
     id: 'presupuesto_santo_domingo',
-    durationSec: 24,
+    durationSec: 22,
     kicker: 'Prueba El Niño y presupuesto',
     title: 'Crecida contenida con $2.4M–$3.8M en 3 fases',
     body: 'Bajo lluvia fuerte de 62 mm, la obra completa mantiene el caudal contenido y Zaracay seco. Cofinanciable en 3 fases entre GAD, EPMAPA y BDE: sensores $350K, gaviones $1.2M y parque $1.6M con retorno 4:1 (PNUD & BID, 2023).',
@@ -318,7 +318,7 @@ const RAW_CHAPTERS: RawChapterDef[] = [
   },
   {
     id: 'app_movil_intro',
-    durationSec: 25,
+    durationSec: 22,
     kicker: 'App Ciudadana PWA',
     title: 'Alerta temprana sin cuentas ni internet',
     body: 'La ingeniería se potencia con la App PWA: se abre por código QR sin descargas pesadas, funciona sin conexión y traduce umbrales pluviales del Río Pove en instrucciones claras para cada familia (SIATA, 2024).',
@@ -333,7 +333,7 @@ const RAW_CHAPTERS: RawChapterDef[] = [
   },
   {
     id: 'app_movil_rutas_alertas',
-    durationSec: 25,
+    durationSec: 22,
     kicker: 'Mapa 2D y alertas SMS',
     title: 'Evacuación segura en el mismo margen',
     body: 'En Mapa, el vecino ubica su vivienda, consulta el estado de los puentes y sigue la ruta peatonal al refugio más cercano en su margen. En Alertas recibe avisos escalonados, registro SMS y enlace ECU 911 (SNGR, 2024).',
@@ -349,7 +349,7 @@ const RAW_CHAPTERS: RawChapterDef[] = [
   },
   {
     id: 'referencias_apa',
-    durationSec: 22,
+    durationSec: 20,
     kicker: 'Cierre y referencias',
     title: 'Referencias bibliográficas APA 7.ª edición',
     body: 'Con ingeniería flexible, drenaje permeable, parque inundable y alerta ciudadana, Santo Domingo previene antes de la crecida. Fuentes consultadas:',

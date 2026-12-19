@@ -269,19 +269,21 @@ export function evaluateBusSocavonScenario(
 
   if (mode === 'colapso_bus') {
     hideBarricades = true;
-    // Millimeter-calibrated timeline synchronized to bus front-axle crossing over the underground void
-    const wheelHitEdgeSec = 2.4; // Front tires cross south lip of undermined asphalt
-    const slabFailSec = 3.05; // Crust ruptures completely right under front axle
-    const impactFloorSec = 4.05; // Front bumper strikes deep volcanic-clay pit floor
-    const settleEndSec = 4.55; // Damped suspension bounce settles to final rest
-    const edgeFrac = 0.855; // Front axle reaches south crater edge
-    const crackFrac = 0.925; // Front axle rolls squarely over cavity center as cracks open
-    const finalFrac = 0.968; // Front half inside hollow crater, rear tires planted on intact south lip
-    const maxPitchRad = 0.64; // ~36.7° realistic rigid-body nose-down plunge into 0.85-unit deep pit
-    const maxRollRad = -0.095; // Slight left-front wheel drop against jagged asphalt edge
+    // 6-stage millimeter-calibrated timeline synchronized to heavy 3-axle coach crossing undermined void
+    const wheelHitEdgeSec = 2.35; // Front steer tires cross south lip of undermined asphalt
+    const slabFailSec = 2.95; // Spiderweb cracks widen & crust begins to sag under front axle load
+    const shearBreakSec = 3.45; // Catastrophic asphalt shear failure right beneath front wheels
+    const waterImpactSec = 4.2; // Nose plunges deep into churning muddy subterranean water & rubble
+    const settleEndSec = 4.88; // Damped 14-ton chassis & suspension rebound settles to final rest
+    const edgeFrac = 0.845; // Front axle reaches south crater edge
+    const crackFrac = 0.905; // Front axle loads center of undermined pavement slab
+    const shearFrac = 0.946; // Front wheels slip cleanly past torn black asphalt lip
+    const finalFrac = 0.976; // Nose submerged in churning pit water, rear tandem planted at 0.000 mm on lip
+    const maxPitchRad = 0.72; // ~41.3° realistic steep nose plunge matching real Flota Imbabura collapse
+    const maxRollRad = -0.106; // Left-front tire drops slightly deeper against jagged broken asphalt edge
 
     if (t < wheelHitEdgeSec) {
-      // Stage 1A: 100% intact asphalt — zero sinkhole visible yet!
+      // Stage 1A: 100% intact wet asphalt — zero sinkhole visible yet
       const u = clamp01(t / wheelHitEdgeSec);
       corridorFrac = u * edgeFrac;
       progress01 = clamp01(corridorFrac / finalFrac);
@@ -295,45 +297,63 @@ export function evaluateBusSocavonScenario(
       busRollRad = 0;
       busDropY = 0;
     } else if (t < slabFailSec) {
-      // Stage 1B: Front axle rolls onto undermined slab -> millimeter fracture propagation + subtle asphalt sag
+      // Stage 1B: Front axle rolls onto undermined slab -> millimeter spiderweb cracking + braking nose-dip
       const u = clamp01((t - wheelHitEdgeSec) / (slabFailSec - wheelHitEdgeSec));
       corridorFrac = edgeFrac + u * (crackFrac - edgeFrac);
       progress01 = clamp01(corridorFrac / finalFrac);
-      holeFormation01 = Number((Math.pow(u, 1.35) * 0.36).toFixed(4));
-      speedKmh = Number((42 - u * 10).toFixed(1));
+      holeFormation01 = Number((Math.pow(u, 1.3) * 0.3).toFixed(4));
+      speedKmh = Number((42 - u * 8).toFixed(1));
       distanceToHoleM = 0;
       phase = 'collapsing';
-      alertTriggered = u >= 0.45; // Alert fires the instant road fracture sensors detect subsidence
-      brakeIntensity = Number((u * 0.85).toFixed(2));
-      // Subtle front suspension dip as slab cracks millimeter by millimeter under front tires
-      busPitchRad = Number((Math.pow(u, 1.6) * 0.09).toFixed(4));
-      busRollRad = Number((Math.pow(u, 1.6) * -0.018).toFixed(4));
-      // Rear-axle-anchored vertical drop keeps rear tires at 0.000 mm on intact asphalt
+      alertTriggered = u >= 0.4; // Alert fires the instant road subsidence sensors detect slab fracture
+      brakeIntensity = Number((u * 0.88).toFixed(2));
+      // Progressive front suspension dip + micro-sag under front steer tires
+      busPitchRad = Number((Math.pow(u, 1.5) * 0.085).toFixed(4));
+      busRollRad = Number((Math.pow(u, 1.5) * -0.02).toFixed(4));
       busDropY = Number((-0.5 * SCENARIO_BUS_WHEELBASE * Math.sin(busPitchRad)).toFixed(4));
-    } else if (t < impactFloorSec) {
-      // Stage 1C: Full crust rupture & gravity-accelerated nose plunge (y ~ 0.5 * g * u^2) pivoted at rear axle!
-      const u = clamp01((t - slabFailSec) / (impactFloorSec - slabFailSec));
-      const gravityU = u * u; // Pure constant-gravity freefall acceleration
-      corridorFrac = crackFrac + easeOutCubic(u) * (finalFrac - crackFrac);
+    } else if (t < shearBreakSec) {
+      // Stage 1C: Catastrophic asphalt shear failure right beneath front tires -> rapid angular drop
+      const u = clamp01((t - slabFailSec) / (shearBreakSec - slabFailSec));
+      const shearCurve = u * u * (3 - 2 * u);
+      corridorFrac = crackFrac + easeOutCubic(u) * (shearFrac - crackFrac);
       progress01 = clamp01(corridorFrac / finalFrac);
-      holeFormation01 = Number((0.36 + Math.pow(u, 0.72) * 0.64).toFixed(4));
-      speedKmh = Number((32 * Math.pow(1 - u, 1.65)).toFixed(1));
+      holeFormation01 = Number((0.3 + Math.pow(u, 0.82) * 0.54).toFixed(4));
+      speedKmh = Number((34 - u * 18).toFixed(1));
       distanceToHoleM = 0;
       phase = 'collapsing';
       alertTriggered = true;
       brakeIntensity = 1.0;
 
-      // Rigid-body nose-down pitch around rear axle from 0.09 rad -> maxPitchRad under gravity
-      busPitchRad = Number((0.09 + gravityU * (maxPitchRad - 0.09)).toFixed(4));
-      busRollRad = Number((-0.018 + gravityU * (maxRollRad + 0.018)).toFixed(4));
-      // Exact rear-axle pivot drop + slight rear tire lip compression (0.014) at max load
+      busPitchRad = Number((0.085 + shearCurve * (0.34 - 0.085)).toFixed(4));
+      busRollRad = Number((-0.02 + shearCurve * (-0.068 + 0.02)).toFixed(4));
       busDropY = Number(
-        (-0.5 * SCENARIO_BUS_WHEELBASE * Math.sin(busPitchRad) - gravityU * 0.018).toFixed(4),
+        (-0.5 * SCENARIO_BUS_WHEELBASE * Math.sin(busPitchRad) - shearCurve * 0.008).toFixed(4),
+      );
+    } else if (t < waterImpactSec) {
+      // Stage 1D: Gravity-accelerated nose plunge into deep water-filled crater (rear tandem pivoting on rim)
+      const u = clamp01((t - shearBreakSec) / (waterImpactSec - shearBreakSec));
+      const gravityU = u * (0.45 + 0.55 * u); // Smooth initial angular velocity + downward gravity acceleration
+      corridorFrac = shearFrac + easeOutCubic(u) * (finalFrac - shearFrac);
+      progress01 = clamp01(corridorFrac / finalFrac);
+      holeFormation01 = Number((0.84 + Math.pow(u, 0.65) * 0.16).toFixed(4));
+      speedKmh = Number((16 * Math.pow(1 - u, 1.85)).toFixed(1));
+      distanceToHoleM = 0;
+      phase = 'collapsing';
+      alertTriggered = true;
+      brakeIntensity = 1.0;
+
+      busPitchRad = Number((0.34 + gravityU * (maxPitchRad - 0.34)).toFixed(4));
+      busRollRad = Number((-0.068 + gravityU * (maxRollRad + 0.068)).toFixed(4));
+      busDropY = Number(
+        (
+          -0.5 * SCENARIO_BUS_WHEELBASE * Math.sin(busPitchRad) -
+          (0.008 + gravityU * 0.01)
+        ).toFixed(4),
       );
     } else if (t < settleEndSec) {
-      // Stage 1D: Millimeter-accurate damped bounce/recoil when front chassis strikes crater floor
-      const u = clamp01((t - impactFloorSec) / (settleEndSec - impactFloorSec));
-      const dampedBounce = Math.sin(u * Math.PI * 2.0) * Math.exp(-3.4 * u);
+      // Stage 1E: Heavy 14-ton water & rubble impact with realistic damped harmonic chassis rebound
+      const u = clamp01((t - waterImpactSec) / (settleEndSec - waterImpactSec));
+      const dampedBounce = Math.sin(u * Math.PI * 2.5) * Math.exp(-3.8 * u);
       corridorFrac = finalFrac;
       progress01 = 1;
       holeFormation01 = 1;
@@ -341,15 +361,15 @@ export function evaluateBusSocavonScenario(
       distanceToHoleM = 0;
       phase = 'collapsing';
       alertTriggered = true;
-      brakeIntensity = 0.9;
+      brakeIntensity = 0.92;
 
-      busPitchRad = Number((maxPitchRad - dampedBounce * 0.048).toFixed(4));
-      busRollRad = Number((maxRollRad + dampedBounce * 0.016).toFixed(4));
+      busPitchRad = Number((maxPitchRad - dampedBounce * 0.056).toFixed(4));
+      busRollRad = Number((maxRollRad + dampedBounce * 0.022).toFixed(4));
       busDropY = Number(
         (-0.5 * SCENARIO_BUS_WHEELBASE * Math.sin(busPitchRad) - 0.018).toFixed(4),
       );
     } else {
-      // Stage 1E: Final settled resting state — rear tires on intact asphalt lip, nose wedged inside hollow pit
+      // Stage 1F: Final settled resting state — rear tandem axles glued to asphalt lip, nose submerged in muddy water
       corridorFrac = finalFrac;
       progress01 = 1;
       holeFormation01 = 1;

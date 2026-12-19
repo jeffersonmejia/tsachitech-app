@@ -759,10 +759,10 @@ export function TerrainViewport3D({
     controls.target.set(...initialCam.target);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.08;
-    // Strict vertical angle ceiling so camera can never dip underneath the terrain
-    controls.maxPolarAngle = Math.PI / 2.22;
-    controls.minDistance = 2.6;
-    controls.maxDistance = 58;
+    // Strict vertical angle ceiling so camera can never dip underneath the terrain while allowing street-level inspection
+    controls.maxPolarAngle = Math.PI / 2.06;
+    controls.minDistance = 1.45;
+    controls.maxDistance = 82;
     controls.enabled = introPhaseRef.current === 'active';
     controls.update();
 
@@ -1003,7 +1003,7 @@ export function TerrainViewport3D({
     scene.add(cerroBomboli.group);
 
     // 3D Redondel Sueño de Bolívar at exact real-world distance (3.48 km W of Zaracay, 0.92 km SSW of Cerro Bombolí)
-    const suenoBolivar = buildSuenoDeBolivarLandmark(maxAniso, isSoftwareGl);
+    const suenoBolivar = buildSuenoDeBolivarLandmark(maxAniso, isSoftwareGl, textures);
     scene.add(suenoBolivar.group);
 
     // Distant layered Cordillera Occidental mountain silhouettes
@@ -3205,7 +3205,7 @@ export function TerrainViewport3D({
     const busScenarioGroup = new THREE.Group();
     busScenarioGroup.visible = false;
     const scenarioBusRig = createRealisticVehicleRig('bus', 0xf8fafc, textures, 'flota_imbabura');
-    scenarioBusRig.group.scale.setScalar(VEHICLE_SCALE * 1.15);
+    scenarioBusRig.group.scale.setScalar(VEHICLE_SCALE * 1.38);
     // Render AFTER hollow sinkhole stencil passes (10=mask, 11=depth-clear, 12=pit walls/floor, 13=rim)
     // so the plunging bus nose sits inside the hollow crater with exact 3D depth occlusion against the pit walls!
     scenarioBusRig.group.traverse((obj) => {
@@ -3306,9 +3306,58 @@ export function TerrainViewport3D({
     collapseDebrisGroup.visible = false;
     busScenarioGroup.add(collapseDebrisGroup);
 
+    // 3D muddy water impact splash burst & expanding foam wave ring inside the crater
+    const waterSplashGroup = new THREE.Group();
+    const splashRingGeo = new THREE.RingGeometry(0.18, 0.34, 32);
+    splashRingGeo.rotateX(-Math.PI / 2);
+    const splashRingMat = new THREE.MeshBasicMaterial({
+      color: 0xe6dfd0,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const splashRingMesh = new THREE.Mesh(splashRingGeo, splashRingMat);
+    splashRingMesh.renderOrder = 16;
+    waterSplashGroup.add(splashRingMesh);
+
+    const splashDropGeo = new THREE.SphereGeometry(0.042, 7, 6);
+    const splashDropMat = new THREE.MeshStandardMaterial({
+      color: 0xa89b86,
+      roughness: 0.25,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.88,
+    });
+    const waterSplashDrops: Array<{
+      mesh: THREE.Mesh;
+      angle: number;
+      speedR: number;
+      speedY: number;
+      delay: number;
+      size: number;
+    }> = [];
+    for (let si = 0; si < 20; si++) {
+      const drop = new THREE.Mesh(splashDropGeo, splashDropMat);
+      drop.renderOrder = 16;
+      waterSplashGroup.add(drop);
+      waterSplashDrops.push({
+        mesh: drop,
+        angle: (si / 20) * Math.PI * 2 + (si % 3) * 0.17,
+        speedR: 0.36 + (si % 5) * 0.14,
+        speedY: 1.05 + (si % 4) * 0.28,
+        delay: (si % 4) * 0.045,
+        size: 0.72 + (si % 5) * 0.22,
+      });
+    }
+    waterSplashGroup.visible = false;
+    busScenarioGroup.add(waterSplashGroup);
+
     scene.add(busScenarioGroup);
     let scenarioWheelSpin = 0;
     let busScenarioWasActive = false;
+    let busCamUserOverride = false;
+    let lastBusScenarioKey = '';
     const _busCamDesired = new THREE.Vector3();
     const _busCamTarget = new THREE.Vector3();
 
@@ -4069,7 +4118,10 @@ export function TerrainViewport3D({
 
     const enforceCameraGroundBounds = () => {
       const isExtendedMetro =
-        controls.target.x < -16.5 || controls.target.z < -11.5 || camera.position.x < -28.0;
+        Boolean(busScenarioRef.current?.worldHole) ||
+        controls.target.x < -16.5 ||
+        controls.target.z < -11.5 ||
+        camera.position.x < -28.0;
       const targetGroundY = sampleGroundYAtWorld(controls.target.x, controls.target.z);
       const clampedT = clampTargetToCorridor(
         controls.target.x,
@@ -4081,7 +4133,9 @@ export function TerrainViewport3D({
       controls.target.set(clampedT.x, clampedT.y, clampedT.z);
 
       const camGroundY = sampleGroundYAtWorld(camera.position.x, camera.position.z);
-      camera.position.y = clampCameraAboveGround(camera.position.y, camGroundY, 1.25);
+      const camDist = camera.position.distanceTo(controls.target);
+      const minClearance = camDist < 9.5 ? 0.58 : 1.15;
+      camera.position.y = clampCameraAboveGround(camera.position.y, camGroundY, minClearance);
     };
 
     const syncOrbitControlsOnce = () => {
@@ -4225,6 +4279,7 @@ export function TerrainViewport3D({
       updateStreetLife(elapsedSec, dt);
       cerroBomboli.update(elapsedSec);
       suenoBolivar.update(elapsedSec);
+      realisticSocavones.update(elapsedSec);
       poveContainment.update(containmentStageRef.current, elapsedSec, dt, {
         mode: structureTestModeRef.current === 'hormigon_rigido' ? 'rigid_concrete' : 'containment',
         rigidDistress: rigidConcreteDistressRef.current,
@@ -4280,7 +4335,16 @@ export function TerrainViewport3D({
             ? sampleRoadSurfaceY(busW.x - ux * 0.2, busW.z - uz * 0.2)
             : sampleRoadSurfaceY(busW.x, busW.z);
 
-        scenarioBusRig.group.position.set(busW.x, busRoadY + busScen.busDropY, busW.z);
+        const isSuenoBus = busScen.socavonId === 'socavon_sueno_bolivar';
+        const coachScale = VEHICLE_SCALE * (isSuenoBus ? 1.48 : 1.16);
+        scenarioBusRig.group.scale.setScalar(coachScale);
+        // Scale drop proportionally to the larger interprovincial 3-axle coach wheelbase & deeper Sueño de Bolívar crater
+        const dropScale = isSuenoBus ? 1.88 : 1.24;
+        scenarioBusRig.group.position.set(
+          busW.x,
+          busRoadY + busScen.busDropY * dropScale,
+          busW.z,
+        );
         scenarioBusRig.group.rotation.order = 'YXZ';
         scenarioBusRig.group.rotation.set(busScen.busPitchRad, yawBus, busScen.busRollRad);
 
@@ -4323,8 +4387,8 @@ export function TerrainViewport3D({
         const totalGap = Math.hypot(remDx, remDz);
         const dirUnitX = totalGap > 1e-4 ? remDx / totalGap : 0;
         const dirUnitZ = totalGap > 1e-4 ? remDz / totalGap : -1;
-        const bumperOffset = 0.36;
-        const holeLipMargin = busScen.socavonId === 'socavon_sueno_bolivar' ? 0.85 : 0.62;
+        const bumperOffset = isSuenoBus ? 0.66 : 0.48;
+        const holeLipMargin = isSuenoBus ? 1.12 : 0.66;
         const remLen = Math.max(0.04, totalGap - bumperOffset - holeLipMargin);
         aheadRibbonMesh.visible =
           busScen.mode !== 'colapso_bus' && totalGap > bumperOffset + holeLipMargin + 0.03;
@@ -4348,7 +4412,7 @@ export function TerrainViewport3D({
         // Pulsing danger halo framing OUTSIDE the open hollow sinkhole rim (appears only once hole exists!)
         const holeGroundY = sampleRoadSurfaceY(holeW.x, holeW.z) + 0.024;
         dangerRingMesh.visible = busScen.holeFormation01 > 0.05;
-        const ringBaseScale = busScen.socavonId === 'socavon_sueno_bolivar' ? 1.55 : 1.0;
+        const ringBaseScale = isSuenoBus ? 2.05 : 1.06;
         const ringPulse =
           ringBaseScale *
           Math.max(0.2, busScen.holeFormation01) *
@@ -4378,10 +4442,63 @@ export function TerrainViewport3D({
           }
         }
 
-        // Unobstructed cinematic camera positioned over open space (e.g., Parque Zaracay West or Redondel Sueño de Bolívar SE)
-        if (curIntroPhase === 'active') {
+        // Animated muddy water impact splash & expanding foam wave ring when coach nose hits crater water
+        const splashElapsed = busScen.elapsedSec - 3.78;
+        const showSplash =
+          busScen.mode === 'colapso_bus' && splashElapsed >= 0 && splashElapsed <= 1.65;
+        waterSplashGroup.visible = showSplash;
+        if (showSplash) {
+          const splashWaterY = holeGroundY - (isSuenoBus ? 0.56 : 0.42);
+          const splashSpread = isSuenoBus ? 1.45 : 0.92;
+          waterSplashGroup.position.set(
+            holeW.x + ux * 0.08,
+            splashWaterY,
+            holeW.z + uz * 0.08,
+          );
+          const ringU = Math.min(1, splashElapsed / 1.35);
+          splashRingMesh.scale.setScalar((0.5 + ringU * 2.2) * splashSpread);
+          splashRingMat.opacity = Math.max(0, (1 - ringU) * 0.78);
+
+          for (let si = 0; si < waterSplashDrops.length; si++) {
+            const d = waterSplashDrops[si];
+            const lu = splashElapsed - d.delay;
+            if (lu <= 0 || lu >= 1.15) {
+              d.mesh.visible = false;
+            } else {
+              const tNorm = lu / 1.15;
+              const yArc = d.speedY * lu - 1.45 * lu * lu;
+              d.mesh.visible = yArc > -0.25;
+              if (d.mesh.visible) {
+                const rad = (0.1 + d.speedR * lu) * splashSpread;
+                d.mesh.position.set(
+                  Math.cos(d.angle) * rad,
+                  yArc * splashSpread * 0.75,
+                  Math.sin(d.angle) * rad,
+                );
+                const s = d.size * (1 - tNorm * 0.55) * (isSuenoBus ? 1.25 : 0.85);
+                d.mesh.scale.set(s, s * 1.3, s);
+              }
+            }
+          }
+          splashDropMat.opacity = Math.max(0, (1 - splashElapsed / 1.55) * 0.85);
+        }
+
+        // Unobstructed cinematic framing on scenario start — immediately releases whenever the user drags/zooms/pans OR once the bus settles!
+        const scenarioKey = `${busScen.socavonId}:${busScen.mode}`;
+        const isFreshScenarioStart =
+          !busScenarioWasActive ||
+          scenarioKey !== lastBusScenarioKey ||
+          busScen.elapsedSec < 0.22;
+        if (isFreshScenarioStart) {
+          busCamUserOverride = false;
+          lastBusScenarioKey = scenarioKey;
+        }
+
+        if (curIntroPhase === 'active' && !busCamUserOverride) {
           camAnimActive = false;
           tourRunning = false;
+          const isSettled =
+            busScen.phase === 'fallen_in_hole' || busScen.phase === 'stopped_safe';
           const isClosePhase =
             busScen.phase === 'alert_braking' ||
             busScen.phase === 'stopped_safe' ||
@@ -4408,23 +4525,37 @@ export function TerrainViewport3D({
             [desiredCamX, desiredCamY, desiredCamZ],
             [targetX, targetY, targetZ],
             sampleGroundYAtWorld,
-            1.15,
-            1.95,
+            0.95,
+            1.75,
             hasWorldCorridor,
           );
-          const lerpFactor = !busScenarioWasActive ? 1.0 : Math.min(1, dt * 3.8);
+          const lerpFactor = isFreshScenarioStart ? 1.0 : Math.min(1, dt * 3.8);
           _busCamDesired.set(safeCam.pos.x, safeCam.pos.y, safeCam.pos.z);
           _busCamTarget.set(safeCam.target.x, safeCam.target.y, safeCam.target.z);
           camera.position.lerp(_busCamDesired, lerpFactor);
           controls.target.lerp(_busCamTarget, lerpFactor);
           camera.lookAt(controls.target);
+
+          // Automatically release camera lock once the bus settles so the user can freely orbit 360° around the crater
+          if (
+            isSettled &&
+            (busScen.elapsedSec > 5.2 ||
+              (camera.position.distanceTo(_busCamDesired) < 0.18 &&
+                controls.target.distanceTo(_busCamTarget) < 0.18))
+          ) {
+            busCamUserOverride = true;
+            syncOrbitControlsOnce();
+          }
         }
         busScenarioWasActive = true;
       } else if (busScenarioWasActive) {
         busScenarioGroup.visible = false;
         collapseDebrisGroup.visible = false;
+        waterSplashGroup.visible = false;
         realisticSocavones.setDynamicFormation(null, 1, false);
         busScenarioWasActive = false;
+        busCamUserOverride = false;
+        lastBusScenarioKey = '';
         syncOrbitControlsOnce();
       }
 
@@ -4948,6 +5079,10 @@ export function TerrainViewport3D({
 
     const onControlStart = () => {
       camAnimActive = false;
+      if (busScenarioRef.current?.active && !busCamUserOverride) {
+        busCamUserOverride = true;
+        syncOrbitControlsOnce();
+      }
       if (tourRunning) {
         tourRunning = false;
         tourIntroActive = false;
@@ -4995,7 +5130,7 @@ export function TerrainViewport3D({
           for (const soc of curState.socavones) {
             if (repairedSet.has(soc.id)) continue;
             const anchor = realisticSocavones.getAnchorWorld(soc.id);
-            const detectR = soc.id === 'socavon_sueno_bolivar' ? 2.4 : 1.45;
+            const detectR = soc.id === 'socavon_sueno_bolivar' ? 2.8 : 1.55;
             if (anchor && Math.hypot(hitPt.x - anchor.x, hitPt.z - anchor.z) <= detectR) {
               if (onSelectSocavonPointRef.current) {
                 onSelectSocavonPointRef.current(soc);

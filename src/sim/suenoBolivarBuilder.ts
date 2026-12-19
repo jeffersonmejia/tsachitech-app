@@ -6,6 +6,8 @@ import {
   resourcePool,
 } from './webglMemory';
 import { BOMBOLI_SUMMIT_X, BOMBOLI_SUMMIT_Z } from './cerroBomboliBuilder';
+import { createGabledRoofGeometry } from './proceduralModels';
+import type { ZaracayTextureBundle } from './proceduralTextures';
 
 /**
  * Exact real-world GPS coordinates & scaled 3D placement for Redondel Sueño de Bolívar
@@ -397,15 +399,149 @@ interface FountainJetSpec {
 }
 
 /**
+ * Builds a realistic multi-frond arched tropical palm crown (10 pinnate drooping fronds)
+ * replacing fake cone geometry, cached once in ResourcePool.
+ */
+function buildRealisticPalmCrownGeo(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  let vOffset = 0;
+
+  const frondCount = 10;
+  for (let f = 0; f < frondCount; f++) {
+    const yaw = (f / frondCount) * Math.PI * 2 + (f % 2) * 0.14;
+    const isUpper = f % 2 === 0;
+    const frondLen = isUpper ? 1.05 : 1.24;
+    const frondW = isUpper ? 0.34 : 0.4;
+    const rise = isUpper ? 0.42 : 0.16;
+    const droop = isUpper ? -0.22 : -0.58;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const perpX = -sinY;
+    const perpZ = cosY;
+
+    const segs = 4;
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      const dist = t * frondLen;
+      const arcY = 2.34 + rise * Math.sin(t * Math.PI * 0.72) + droop * t * t;
+      const halfW = frondW * 0.5 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.88 + 0.12);
+      const cx = cosY * dist;
+      const cz = sinY * dist;
+      const foldDrop = halfW * 0.22;
+
+      // Left edge, midrib, right edge (V-shaped botanical frond profile!)
+      positions.push(cx - perpX * halfW, arcY - foldDrop, cz - perpZ * halfW);
+      positions.push(cx, arcY, cz);
+      positions.push(cx + perpX * halfW, arcY - foldDrop, cz + perpZ * halfW);
+
+      normals.push(-perpX * 0.25, 0.96, -perpZ * 0.25);
+      normals.push(0, 1, 0);
+      normals.push(perpX * 0.25, 0.96, perpZ * 0.25);
+
+      uvs.push(0, t, 0.5, t, 1, t);
+
+      if (s < segs) {
+        const row0 = vOffset + s * 3;
+        const row1 = row0 + 3;
+        indices.push(row0, row1, row0 + 1, row0 + 1, row1, row1 + 1);
+        indices.push(row0 + 1, row1 + 1, row0 + 2, row0 + 2, row1 + 1, row1 + 2);
+      }
+    }
+    vOffset += (segs + 1) * 3;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds a lush crossed-card Chocó tropical broadleaf canopy geometry matching Zaracay's trees.
+ */
+function buildBroadleafCanopyGeo(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  let vOffset = 0;
+
+  const cards: Array<{ yaw: number; tilt: number; y: number; w: number; h: number }> = [
+    { yaw: 0, tilt: 0.12, y: 1.52, w: 1.68, h: 1.48 },
+    { yaw: Math.PI / 3, tilt: -0.1, y: 1.56, w: 1.62, h: 1.45 },
+    { yaw: (Math.PI * 2) / 3, tilt: 0.14, y: 1.48, w: 1.72, h: 1.42 },
+    { yaw: Math.PI / 6, tilt: 1.18, y: 1.88, w: 1.52, h: 1.46 },
+  ];
+
+  for (const c of cards) {
+    const hw = c.w * 0.5;
+    const hh = c.h * 0.5;
+    const m = new THREE.Matrix4()
+      .makeTranslation(0, c.y, 0)
+      .multiply(new THREE.Matrix4().makeRotationY(c.yaw))
+      .multiply(new THREE.Matrix4().makeRotationX(c.tilt));
+    const corners = [
+      new THREE.Vector3(-hw, -hh, 0).applyMatrix4(m),
+      new THREE.Vector3(hw, -hh, 0).applyMatrix4(m),
+      new THREE.Vector3(hw, hh, 0).applyMatrix4(m),
+      new THREE.Vector3(-hw, hh, 0).applyMatrix4(m),
+    ];
+    for (const p of corners) {
+      positions.push(p.x, p.y, p.z);
+      normals.push(0, 1, 0);
+    }
+    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+    indices.push(vOffset, vOffset + 1, vOffset + 2, vOffset, vOffset + 2, vOffset + 3);
+    vOffset += 4;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+/**
+ * Helper to create a road BoxGeometry with cleanly tiled top-surface UVs along road length
+ * so we reuse Zaracay's streetAsphaltAvenida texture directly with ZERO extra texture clones.
+ */
+function createTiledRoadBoxGeo(lengthX: number, heightY: number, widthZ: number, tileLen = 2.4): THREE.BoxGeometry {
+  const geo = new THREE.BoxGeometry(lengthX, heightY, widthZ);
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  const norm = geo.attributes.normal as THREE.BufferAttribute;
+  const repV = Math.max(1, lengthX / tileLen);
+  for (let i = 0; i < uv.count; i++) {
+    if (norm.getY(i) > 0.5) {
+      // Rotate top UVs 90° so streetAsphaltAvenida lane stripes align along X (road direction)
+      const u = uv.getX(i);
+      const v = uv.getY(i);
+      uv.setXY(i, v, u * repV);
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+/**
  * Builds the 3D Redondel Sueño de Bolívar monument, 3-tier blue-and-white mosaic fountain,
  * bronze equestrian statue of Simón Bolívar, 4 radial walkways, perimeter fence, blue lamp
- * posts, waving Santo Domingo flags, circulating roundabout traffic, and surrounding urban
- * gateway blocks — placed at exact real-world distance (-75.8, 0.62, -3.0) with minimal draw
- * calls via InstancedMesh + ResourcePool + static geometry merging.
+ * posts, waving Santo Domingo flags, circulating roundabout traffic, realistic tropical
+ * foliage, retaining embankment, commercial parking forecourt, and Zaracay-grade gateway
+ * buildings — placed at exact real-world distance (-75.8, 0.62, -3.0) with minimal draw
+ * calls via InstancedMesh + ResourcePool + static geometry merging + shared PBR textures.
  */
 export function buildSuenoDeBolivarLandmark(
   maxAniso: number,
   isSoftwareGl: boolean,
+  textures?: ZaracayTextureBundle,
 ): SuenoBolivarHandle {
   const root = new THREE.Group();
   root.position.set(SUENO_BOLIVAR_X, SUENO_BOLIVAR_BASE_Y, SUENO_BOLIVAR_Z);
@@ -429,13 +565,16 @@ export function buildSuenoDeBolivarLandmark(
   const mosaicTex = trackTex(createMosaicFountainTexture(maxAniso));
   const roundaboutAsphaltTex = trackTex(createRoundaboutAsphaltTexture(maxAniso));
   const flagTex = trackTex(createBolivarFlagTexture());
-  const gatewayFacadeTex = trackTex(createGatewayBuildingFacadeTexture(maxAniso));
+  const fallbackFacadeTex = textures ? null : trackTex(createGatewayBuildingFacadeTexture(maxAniso));
 
-  // Shared materials (low count, realistic PBR roughness/metalness contrast)
+  // Shared PBR materials reusing Zaracay's already-loaded normal/roughness/albedo maps (ZERO extra GPU texture RAM!)
   const asphaltRoundMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: roundaboutAsphaltTex,
-      roughness: 0.88,
+      normalMap: textures?.asphaltNormal ?? null,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: textures?.asphaltRoughness ?? null,
+      roughness: 0.86,
       metalness: 0.04,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -444,115 +583,173 @@ export function buildSuenoDeBolivarLandmark(
   );
   const avenueAsphaltMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x343a44,
-      roughness: 0.9,
-      metalness: 0.03,
+      color: textures ? 0xdbe0e6 : 0x343a44,
+      map: textures?.streetAsphaltAvenida ?? null,
+      normalMap: textures?.asphaltNormal ?? null,
+      normalScale: new THREE.Vector2(0.44, 0.44),
+      roughnessMap: textures?.asphaltRoughness ?? null,
+      roughness: 0.88,
+      metalness: 0.04,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     }),
   );
+  const urbanApronMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x676d72,
+      map: textures?.concreteWeathered ?? null,
+      normalMap: textures?.concreteNormal ?? null,
+      normalScale: new THREE.Vector2(0.32, 0.32),
+      roughness: 0.94,
+      metalness: 0.0,
+    }),
+  );
+  const sidewalkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xd9dde2,
+      map: textures?.sidewalkTile ?? null,
+      normalMap: textures?.concreteNormal ?? null,
+      normalScale: new THREE.Vector2(0.34, 0.34),
+      roughness: 0.86,
+      metalness: 0.02,
+    }),
+  );
+  const curbYellowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xd4a428,
+      roughness: 0.78,
+      metalness: 0.02,
+    }),
+  );
   const laneStripeMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      roughness: 0.72,
+      color: 0xe8edf3,
+      roughness: 0.7,
       metalness: 0.0,
     }),
   );
   const stonePlazaMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd6d9de,
-      roughness: 0.86,
+      color: 0xe2e5e9,
+      map: textures?.plazaPaver ?? null,
+      normalMap: textures?.concreteNormal ?? null,
+      normalScale: new THREE.Vector2(0.34, 0.34),
+      roughness: 0.84,
       metalness: 0.02,
     }),
   );
   const walkwayTerracottaMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xc2b6a8,
-      roughness: 0.84,
+      color: 0xd0bfb0,
+      map: textures?.sidewalkTile ?? null,
+      normalMap: textures?.concreteNormal ?? null,
+      normalScale: new THREE.Vector2(0.32, 0.32),
+      roughness: 0.82,
       metalness: 0.02,
     }),
   );
   const lawnMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x2f6a28,
-      roughness: 0.93,
+      color: textures ? 0x9ac884 : 0x2f6a28,
+      map: textures?.grassTurf ?? null,
+      normalMap: textures?.grassTurfNormal ?? null,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.92,
       metalness: 0.0,
     }),
   );
   const flowerBedMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xa6202a, // Vibrant crimson-red ornamental shrubs seen in Photos 1, 3, 4
+      color: 0xb62331, // Vibrant crimson-red croton/ixora hedges seen in Photos 1, 3, 4
+      map: textures?.grassTurf ?? null,
+      normalMap: textures?.grassTurfNormal ?? null,
+      normalScale: new THREE.Vector2(0.5, 0.5),
       roughness: 0.88,
       metalness: 0.0,
+    }),
+  );
+  const retainingWallMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x62666a,
+      map: textures?.concreteWeathered ?? null,
+      normalMap: textures?.concreteNormal ?? null,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughness: 0.94,
+      metalness: 0.02,
     }),
   );
   const mosaicMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: mosaicTex,
-      roughness: 0.34,
+      roughness: 0.3,
       metalness: 0.08,
-      envMapIntensity: 0.85,
+      envMapIntensity: 0.9,
     }),
   );
   const graniteLipMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xc8bca8,
-      roughness: 0.62,
+      color: 0xcabca8,
+      map: textures?.concreteWeathered ?? null,
+      normalMap: textures?.concreteNormal ?? null,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughness: 0.58,
       metalness: 0.05,
     }),
   );
   const navyPlinthMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x162b54,
-      roughness: 0.38,
+      roughness: 0.36,
       metalness: 0.18,
-      envMapIntensity: 0.7,
+      envMapIntensity: 0.72,
     }),
   );
   const poolWaterMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x30a4cc,
+      color: 0x2ca2cb,
       emissive: 0x0b3a4f,
       emissiveIntensity: 0.22,
-      roughness: 0.14,
-      metalness: 0.12,
-      envMapIntensity: 1.15,
+      normalMap: textures?.waterNormal ?? null,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughness: 0.12,
+      metalness: 0.16,
+      envMapIntensity: 1.24,
     }),
   );
   const bronzeMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x624a34,
-      roughness: 0.34,
-      metalness: 0.78,
-      envMapIntensity: 1.18,
+      roughness: 0.32,
+      metalness: 0.8,
+      envMapIntensity: 1.2,
     }),
   );
   const whiteFenceMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xf1f5f9,
-      roughness: 0.45,
-      metalness: 0.25,
+      roughness: 0.44,
+      metalness: 0.26,
     }),
   );
   const benchGreenMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x1e5c3a,
-      roughness: 0.56,
+      roughness: 0.54,
       metalness: 0.18,
     }),
   );
   const blueLampMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x1d84c9, // Signature sky-blue lamp posts of Photo 3
-      roughness: 0.36,
-      metalness: 0.48,
+      roughness: 0.34,
+      metalness: 0.5,
     }),
   );
   const yellowBaseMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xeab308,
-      roughness: 0.62,
+      roughness: 0.6,
       metalness: 0.05,
     }),
   );
@@ -560,60 +757,153 @@ export function buildSuenoDeBolivarLandmark(
     new THREE.MeshStandardMaterial({
       color: 0x94a3b8,
       roughness: 0.32,
-      metalness: 0.72,
+      metalness: 0.74,
     }),
   );
 
-  // --- 1. MULTI-LANE CIRCULAR ROUNDABOUT & 4 CONVERGING AVENUES (Photo 4) ---
+  // --- 1. MULTI-LANE CIRCULAR ROUNDABOUT, 4 CONVERGING AVENUES, SIDEWALKS, CURBS & RETAINING WALL ---
   const staticGroundGroup = new THREE.Group();
 
-  // Main roundabout asphalt disc (outerR = 5.85)
+  // Subtle textured urban concrete/asphalt base apron blending smoothly into Santo Domingo plain
+  const urbanApron = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(14.4, 15.2, 0.03, 44)),
+    urbanApronMat,
+  );
+  urbanApron.position.y = 0.008;
+  urbanApron.receiveShadow = !isSoftwareGl;
+  staticGroundGroup.add(urbanApron);
+
+  // Main roundabout asphalt disc (outerR = 5.88)
   const roundaboutDisc = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(5.85, 5.95, 0.08, 48)),
+    trackGeo(new THREE.CylinderGeometry(5.88, 5.98, 0.08, 48)),
     asphaltRoundMat,
   );
   roundaboutDisc.position.y = 0.04;
   roundaboutDisc.receiveShadow = !isSoftwareGl;
   staticGroundGroup.add(roundaboutDisc);
 
-  // 4 converging multi-lane avenues (Av. Quito/Calazacón ENE, Av. Chone W, By-Pass N, Vía a Quevedo S)
+  // Outer raised concrete ring sidewalk framing the roundabout roadway
+  const outerRingSidewalk = new THREE.Mesh(
+    trackGeo(new THREE.RingGeometry(5.9, 6.72, 48)),
+    sidewalkMat,
+  );
+  outerRingSidewalk.rotation.x = -Math.PI / 2;
+  outerRingSidewalk.position.y = 0.088;
+  outerRingSidewalk.receiveShadow = !isSoftwareGl;
+  staticGroundGroup.add(outerRingSidewalk);
+
+  // 4 converging multi-lane avenues (Av. Calazacón ENE [Flota Imbabura corridor!], Vía a Quevedo S, Av. Chone W, By-Pass N)
   const avenueAngles = [0.22, Math.PI * 0.5 + 0.12, Math.PI + 0.18, Math.PI * 1.5 + 0.08];
-  for (const ang of avenueAngles) {
+  for (let aIdx = 0; aIdx < avenueAngles.length; aIdx++) {
+    const ang = avenueAngles[aIdx];
     const cosA = Math.cos(ang);
     const sinA = Math.sin(ang);
-    const roadLen = 11.2;
+    const perpX = -sinA;
+    const perpZ = cosA;
+    // Extend Av. Calazacón ENE (aIdx === 0) cleanly beyond the Flota Imbabura sinkhole corridor (r = 10.4 .. 16.2)
+    const roadLen = aIdx === 0 ? 15.6 : 11.4;
+    const roadWidth = aIdx === 0 ? 3.25 : 3.0;
     const roadDist = 5.2 + roadLen * 0.5;
-    const road = new THREE.Mesh(new THREE.BoxGeometry(roadLen, 0.075, 3.0), avenueAsphaltMat);
-    road.position.set(cosA * roadDist, 0.036, sinA * roadDist);
+
+    const road = new THREE.Mesh(createTiledRoadBoxGeo(roadLen, 0.076, roadWidth, 2.5), avenueAsphaltMat);
+    road.position.set(cosA * roadDist, 0.038, sinA * roadDist);
     road.rotation.y = -ang;
     road.receiveShadow = !isSoftwareGl;
     staticGroundGroup.add(road);
 
-    // Subtle white lane divider dashes on each approach avenue
-    for (let d = 0; d < 4; d++) {
-      const dd = 6.9 + d * 2.1;
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.015, 0.09), laneStripeMat);
-      stripe.position.set(cosA * dd, 0.079, sinA * dd);
-      stripe.rotation.y = -ang;
-      staticGroundGroup.add(stripe);
+    // Raised concrete sidewalks + painted yellow-gold curbs flanking BOTH sides of every avenue
+    for (const side of [-1, 1]) {
+      const swOffset = roadWidth * 0.5 + 0.44;
+      const swStartDist = 6.2 + (roadLen - 1.0) * 0.5;
+      const sw = new THREE.Mesh(new THREE.BoxGeometry(roadLen - 1.0, 0.115, 0.88), sidewalkMat);
+      sw.position.set(cosA * swStartDist + perpX * side * swOffset, 0.058, sinA * swStartDist + perpZ * side * swOffset);
+      sw.rotation.y = -ang;
+      sw.receiveShadow = !isSoftwareGl;
+      staticGroundGroup.add(sw);
+
+      const curbOffset = roadWidth * 0.5 + 0.04;
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(roadLen - 1.2, 0.122, 0.09), curbYellowMat);
+      curb.position.set(cosA * swStartDist + perpX * side * curbOffset, 0.062, sinA * swStartDist + perpZ * side * curbOffset);
+      curb.rotation.y = -ang;
+      staticGroundGroup.add(curb);
     }
 
-    // Triangular green median traffic island at each avenue mouth (distinctive feature in Photo 4!)
+    // Crisp zebra pedestrian crosswalk bars where each avenue enters the roundabout
+    const zebraDist = 6.18;
+    for (let zBar = -3; zBar <= 3; zBar++) {
+      const zLat = zBar * 0.36;
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.012, 0.16), laneStripeMat);
+      bar.position.set(cosA * zebraDist + perpX * zLat, 0.081, sinA * zebraDist + perpZ * zLat);
+      bar.rotation.y = -ang;
+      staticGroundGroup.add(bar);
+    }
+
+    // Triangular green median traffic island with raised curb rim at each avenue mouth (distinctive feature in Photo 4!)
     const islandShape = new THREE.Shape();
     islandShape.moveTo(0, -0.68);
     islandShape.lineTo(2.4, 0);
     islandShape.lineTo(0, 0.68);
     islandShape.closePath();
     const islandGeo = new THREE.ExtrudeGeometry(islandShape, {
-      depth: 0.12,
+      depth: 0.13,
       bevelEnabled: false,
     });
     islandGeo.rotateX(Math.PI / 2);
     const island = new THREE.Mesh(islandGeo, lawnMat);
-    island.position.set(cosA * 6.35, 0.15, sinA * 6.35);
+    island.position.set(cosA * 6.55, 0.165, sinA * 6.55);
     island.rotation.y = -ang;
     staticGroundGroup.add(island);
+
+    const islandCurbShape = new THREE.Shape();
+    islandCurbShape.moveTo(-0.08, -0.78);
+    islandCurbShape.lineTo(2.58, 0);
+    islandCurbShape.lineTo(-0.08, 0.78);
+    islandCurbShape.closePath();
+    const islandCurbGeo = new THREE.ExtrudeGeometry(islandCurbShape, {
+      depth: 0.10,
+      bevelEnabled: false,
+    });
+    islandCurbGeo.rotateX(Math.PI / 2);
+    const islandCurb = new THREE.Mesh(islandCurbGeo, sidewalkMat);
+    islandCurb.position.set(cosA * 6.55, 0.13, sinA * 6.55);
+    islandCurb.rotation.y = -ang;
+    staticGroundGroup.add(islandCurb);
   }
+
+  // Iconic dark weathered concrete/stone retaining embankment wall along the W/NW perimeter (visible in Photo 1 & 4!)
+  for (let s = 0; s < 10; s++) {
+    const a = 2.48 + s * 0.145;
+    const rWall = 7.75;
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.92, 0.34), retainingWallMat);
+    seg.position.set(Math.cos(a) * rWall, 0.46, Math.sin(a) * rWall);
+    seg.rotation.y = -a + Math.PI * 0.5;
+    staticGroundGroup.add(seg);
+
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.42), sidewalkMat);
+    cap.position.set(Math.cos(a) * rWall, 0.94, Math.sin(a) * rWall);
+    cap.rotation.y = -a + Math.PI * 0.5;
+    staticGroundGroup.add(cap);
+  }
+
+  // Commercial paved parking forecourt + tall highway billboard on the SSW approach (bottom of aerial Photo 4!)
+  const lotAngle = 2.15;
+  const lotX = Math.cos(lotAngle) * 9.8;
+  const lotZ = Math.sin(lotAngle) * 9.8;
+  const parkingLot = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.06, 4.2), avenueAsphaltMat);
+  parkingLot.position.set(lotX, 0.032, lotZ);
+  parkingLot.rotation.y = -lotAngle + Math.PI * 0.5;
+  parkingLot.receiveShadow = !isSoftwareGl;
+  staticGroundGroup.add(parkingLot);
+
+  const billboardPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 3.1, 8), metalPoleMat);
+  billboardPole.position.set(lotX + 0.6, 1.55, lotZ - 0.5);
+  const billboardFrame = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.88, 0.12), navyPlinthMat);
+  billboardFrame.position.set(lotX + 0.6, 3.05, lotZ - 0.5);
+  billboardFrame.rotation.y = 0.55;
+  const billboardFace = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.74, 0.14), yellowBaseMat);
+  billboardFace.position.set(lotX + 0.6, 3.05, lotZ - 0.5);
+  billboardFace.rotation.y = 0.55;
+  staticGroundGroup.add(billboardPole, billboardFrame, billboardFace);
 
   // --- 2. CENTRAL MONUMENT ISLAND, 4 CROSS RADIAL WALKWAYS & LAWNS (Photos 1 & 4) ---
   // Outer concrete promenade sidewalk ring (r = 3.58)
@@ -652,14 +942,18 @@ export function buildSuenoDeBolivarLandmark(
     staticGroundGroup.add(walk);
   }
 
-  // 4 curved crimson-red ornamental flowerbeds + 8 green park benches inside the 4 lawn quadrants
+  // 4 curved crimson-red ornamental shrub beds + 8 green park benches inside the 4 lawn quadrants
   for (let q = 0; q < 4; q++) {
     const qMid = (q + 0.5) * (Math.PI * 0.5);
-    // Curved red floral shrub bed hugging the lawn arc (3 overlapping low rounded beds per quadrant)
-    for (let s = -1; s <= 1; s++) {
-      const a = qMid + s * 0.29;
-      const bed = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.29, 0.13, 10), flowerBedMat);
-      bed.position.set(Math.cos(a) * 2.68, 0.21, Math.sin(a) * 2.68);
+    // Organic domed crimson croton/ixora shrub clusters hugging the lawn arc (Photos 1 & 3)
+    for (let s = -2; s <= 2; s++) {
+      const a = qMid + s * 0.19;
+      const bed = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24 + (s % 2 === 0 ? 0.04 : 0), 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        flowerBedMat,
+      );
+      bed.scale.set(1.25, 0.65, 1.0);
+      bed.position.set(Math.cos(a) * 2.68, 0.175, Math.sin(a) * 2.68);
       staticGroundGroup.add(bed);
     }
 
@@ -920,50 +1214,197 @@ export function buildSuenoDeBolivarLandmark(
   lampHeadsInst.computeBoundingSphere();
   root.add(lampPolesInst, lampHeadsInst);
 
-  // Instanced tropical palms ringing the outer avenue medians (Photo 2!)
-  const palmTrunkGeo = resourcePool.getGeometry('sueno_palm_trunk', () => {
-    const g = new THREE.CylinderGeometry(0.06, 0.11, 2.35, 6);
-    g.translate(0, 1.175, 0);
+  // --- 8B. REALISTIC TROPICAL PALMS (10-FROND ARCHED CROWNS) & LUSH CHOCÓ BROADLEAF TREES ---
+  const palmTrunkGeo = resourcePool.getGeometry('sueno_palm_trunk_v2', () => {
+    const g = new THREE.CylinderGeometry(0.055, 0.115, 2.38, 7);
+    g.translate(0, 1.19, 0);
     return g;
   });
-  const palmCrownGeo = resourcePool.getGeometry('sueno_palm_crown', () => {
-    const g = new THREE.ConeGeometry(0.75, 0.72, 7);
-    g.translate(0, 2.35, 0);
-    return g;
-  });
+  const palmCrownGeo = resourcePool.getGeometry('sueno_palm_crown_fronds_v2', buildRealisticPalmCrownGeo);
   const palmTrunkMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x6b5642, roughness: 0.92, metalness: 0.0 }),
+    new THREE.MeshStandardMaterial({
+      color: textures ? 0xb8a38c : 0x6b5642,
+      map: textures?.treeBark ?? null,
+      normalMap: textures?.barkNormal ?? null,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.92,
+      metalness: 0.0,
+    }),
   );
   const palmCrownMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x2d6e26, roughness: 0.78, metalness: 0.0 }),
+    new THREE.MeshStandardMaterial({
+      color: textures ? 0x6ba64e : 0x2d6e26,
+      map: textures?.broadTropicalLeafAlpha ?? null,
+      alphaTest: textures ? 0.36 : 0,
+      side: THREE.DoubleSide,
+      roughness: 0.72,
+      metalness: 0.0,
+    }),
   );
-  const palmPositions: Array<[number, number, number]> = [];
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2 + 0.26;
-    // Skip right on top of the 4 avenues
-    const nearAve = avenueAngles.some((aa) => Math.abs(Math.atan2(Math.sin(a - aa), Math.cos(a - aa))) < 0.26);
+  const tmpCol = new THREE.Color();
+
+  const palmPositions: Array<[number, number, number, number]> = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + 0.28;
+    const nearAve = avenueAngles.some((aa) => Math.abs(Math.atan2(Math.sin(a - aa), Math.cos(a - aa))) < 0.28);
     if (nearAve) continue;
-    const rad = 6.75 + hashSeed(i * 7.1) * 1.4;
-    palmPositions.push([Math.cos(a) * rad, Math.sin(a) * rad, 0.85 + hashSeed(i * 3.9) * 0.45]);
+    const rad = 6.95 + hashSeed(i * 7.1) * 1.45;
+    palmPositions.push([
+      Math.cos(a) * rad,
+      Math.sin(a) * rad,
+      0.88 + hashSeed(i * 3.9) * 0.42,
+      (hashSeed(i * 5.7) - 0.5) * 0.08,
+    ]);
   }
   const palmTrunksInst = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, palmPositions.length);
   const palmCrownsInst = new THREE.InstancedMesh(palmCrownGeo, palmCrownMat, palmPositions.length);
+  const palmTints = [0x6da64d, 0x5c9640, 0x7ab254, 0x51883a];
   for (let i = 0; i < palmPositions.length; i++) {
-    const [px, pz, sc] = palmPositions[i];
-    dummy.position.set(px, 0.05, pz);
-    dummy.rotation.set(0, i * 1.1, 0);
+    const [px, pz, sc, lean] = palmPositions[i];
+    dummy.position.set(px, 0.04, pz);
+    dummy.rotation.set(lean, i * 1.15, -lean * 0.7);
     dummy.scale.set(sc, sc, sc);
     dummy.updateMatrix();
     palmTrunksInst.setMatrixAt(i, dummy.matrix);
     palmCrownsInst.setMatrixAt(i, dummy.matrix);
+    palmCrownsInst.setColorAt(i, tmpCol.setHex(palmTints[i % palmTints.length]));
   }
   palmTrunksInst.instanceMatrix.needsUpdate = true;
   palmCrownsInst.instanceMatrix.needsUpdate = true;
+  if (palmCrownsInst.instanceColor) palmCrownsInst.instanceColor.needsUpdate = true;
   palmTrunksInst.computeBoundingSphere();
   palmCrownsInst.computeBoundingSphere();
   root.add(palmTrunksInst, palmCrownsInst);
 
-  // --- 9. INSTANCED CIRCULATING ROUNDABOUT VEHICLES (2 draw calls, zero collisions!) ---
+  // Lush Chocó tropical broadleaf trees (Zaracay-grade foliage canopy + ground contact shadows!)
+  const treeTrunkGeo = resourcePool.getGeometry('sueno_choco_trunk', () => {
+    const g = new THREE.CylinderGeometry(0.075, 0.13, 1.15, 6);
+    g.translate(0, 0.575, 0);
+    return g;
+  });
+  const treeCanopyGeo = resourcePool.getGeometry('sueno_choco_canopy', buildBroadleafCanopyGeo);
+  const treeCanopyMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: textures ? 0x6b9e4b : 0x2f6828,
+      map: textures?.foliageCanopyAlpha ?? null,
+      alphaTest: textures ? 0.42 : 0,
+      side: THREE.DoubleSide,
+      roughness: 0.82,
+      metalness: 0.0,
+    }),
+  );
+  const contactShadowGeo = resourcePool.getGeometry('sueno_contact_shadow_quad', () => {
+    const g = new THREE.PlaneGeometry(1, 1);
+    g.rotateX(-Math.PI / 2);
+    return g;
+  });
+  const contactShadowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: textures?.contactShadowSoft ?? null,
+      color: 0x0b1218,
+      transparent: true,
+      opacity: textures ? 0.55 : 0.22,
+      depthWrite: false,
+    }),
+  );
+
+  const broadleafTrees: Array<[number, number, number]> = [];
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2 + 0.14;
+    const nearAve = avenueAngles.some((aa) => Math.abs(Math.atan2(Math.sin(a - aa), Math.cos(a - aa))) < 0.24);
+    if (nearAve) continue;
+    const rad = 8.0 + (i % 3) * 2.1 + hashSeed(i * 8.3) * 1.6;
+    broadleafTrees.push([Math.cos(a) * rad, Math.sin(a) * rad, 0.82 + hashSeed(i * 5.1) * 0.55]);
+  }
+  // Extra lush trees flanking Av. Calazacón behind the Flota Imbabura sinkhole corridor (Photo 6 & 8!)
+  const cos0 = Math.cos(avenueAngles[0]);
+  const sin0 = Math.sin(avenueAngles[0]);
+  const p0x = -sin0;
+  const p0z = cos0;
+  for (const [along, lat, sc] of [
+    [9.2, -3.4, 1.15],
+    [12.4, -3.8, 1.28],
+    [15.6, -3.5, 1.05],
+    [10.2, 4.1, 1.05],
+    [18.6, 3.8, 1.18],
+    [17.8, -3.2, 1.18],
+  ] as const) {
+    broadleafTrees.push([cos0 * along + p0x * lat, sin0 * along + p0z * lat, sc]);
+  }
+
+  const chocoTrunksInst = new THREE.InstancedMesh(treeTrunkGeo, palmTrunkMat, broadleafTrees.length);
+  const chocoCanopyInst = new THREE.InstancedMesh(treeCanopyGeo, treeCanopyMat, broadleafTrees.length);
+  const chocoShadowsInst = new THREE.InstancedMesh(contactShadowGeo, contactShadowMat, broadleafTrees.length);
+  const canopyPalette = [0x588f3d, 0x4b7e34, 0x6ea34b, 0x3e6f2c, 0x76ab52];
+  for (let i = 0; i < broadleafTrees.length; i++) {
+    const [tx, tz, sc] = broadleafTrees[i];
+    dummy.position.set(tx, 0.04, tz);
+    dummy.rotation.set(0, hashSeed(i * 4.1) * Math.PI * 2, 0);
+    dummy.scale.set(sc, sc, sc);
+    dummy.updateMatrix();
+    chocoTrunksInst.setMatrixAt(i, dummy.matrix);
+    chocoCanopyInst.setMatrixAt(i, dummy.matrix);
+    chocoCanopyInst.setColorAt(i, tmpCol.setHex(canopyPalette[i % canopyPalette.length]));
+
+    dummy.position.set(tx, 0.06, tz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(sc * 1.9, 1, sc * 1.9);
+    dummy.updateMatrix();
+    chocoShadowsInst.setMatrixAt(i, dummy.matrix);
+  }
+  chocoTrunksInst.instanceMatrix.needsUpdate = true;
+  chocoCanopyInst.instanceMatrix.needsUpdate = true;
+  chocoShadowsInst.instanceMatrix.needsUpdate = true;
+  if (chocoCanopyInst.instanceColor) chocoCanopyInst.instanceColor.needsUpdate = true;
+  chocoTrunksInst.computeBoundingSphere();
+  chocoCanopyInst.computeBoundingSphere();
+  chocoShadowsInst.computeBoundingSphere();
+  root.add(chocoTrunksInst, chocoCanopyInst, chocoShadowsInst);
+
+  // --- 8C. INSTANCED HIGHWAY STREETLIGHT / UTILITY POLES LINING ALL 4 AVENUES (Photos 1, 4, 6, 8!) ---
+  const utilityPoleGeo = resourcePool.getGeometry('sueno_utility_pole', () => {
+    const g = new THREE.CylinderGeometry(0.032, 0.048, 2.85, 6);
+    g.translate(0, 1.425, 0);
+    return g;
+  });
+  const utilityArmGeo = resourcePool.getGeometry('sueno_utility_arm', () => {
+    const g = new THREE.BoxGeometry(0.045, 0.04, 0.68);
+    g.translate(0, 2.78, 0.24);
+    return g;
+  });
+  const poleSpecs: Array<[number, number, number]> = [];
+  for (let aIdx = 0; aIdx < avenueAngles.length; aIdx++) {
+    const ang = avenueAngles[aIdx];
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    const px = -sa;
+    const pz = ca;
+    const maxD = aIdx === 0 ? 18.8 : 14.5;
+    for (let d = 7.4; d <= maxD; d += 3.6) {
+      for (const side of [-1, 1]) {
+        const lat = (aIdx === 0 ? 1.95 : 1.82) * side;
+        poleSpecs.push([ca * d + px * lat, sa * d + pz * lat, -ang + (side > 0 ? Math.PI : 0)]);
+      }
+    }
+  }
+  const utilityPolesInst = new THREE.InstancedMesh(utilityPoleGeo, metalPoleMat, poleSpecs.length);
+  const utilityArmsInst = new THREE.InstancedMesh(utilityArmGeo, metalPoleMat, poleSpecs.length);
+  for (let i = 0; i < poleSpecs.length; i++) {
+    const [x, z, yaw] = poleSpecs[i];
+    dummy.position.set(x, 0.08, z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    utilityPolesInst.setMatrixAt(i, dummy.matrix);
+    utilityArmsInst.setMatrixAt(i, dummy.matrix);
+  }
+  utilityPolesInst.instanceMatrix.needsUpdate = true;
+  utilityArmsInst.instanceMatrix.needsUpdate = true;
+  utilityPolesInst.computeBoundingSphere();
+  utilityArmsInst.computeBoundingSphere();
+  root.add(utilityPolesInst, utilityArmsInst);
+
+  // --- 9. INSTANCED CIRCULATING ROUNDABOUT VEHICLES WITH WHEELS, LIGHTS & CONTACT SHADOWS ---
   const vehicleSpecs: RoundaboutVehicleSpec[] = [];
   const vehiclePalette = [
     0xfacc15, // Iconic Santo Domingo yellow taxi
@@ -976,19 +1417,21 @@ export function buildSuenoDeBolivarLandmark(
     0x0ea5e9, // Light-blue municipal bus
     0x334155, // Dark gray SUV
     0xfacc15, // Yellow taxi
+    0xe2e8f0, // White utility pickup
+    0x1e3a8a, // Dark blue executive minivan
   ];
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 12; i++) {
     const isInnerLane = i % 2 === 0;
     const isBus = i === 2 || i === 7;
     vehicleSpecs.push({
-      laneR: isInnerLane ? 4.22 : 5.12,
-      baseAngle: (i / 10) * Math.PI * 2,
+      laneR: isInnerLane ? 4.22 : 5.14,
+      baseAngle: (i / 12) * Math.PI * 2,
       angularSpeed: isInnerLane ? 0.34 : 0.27, // Counter-clockwise roundabout flow, separate radii -> zero collision!
-      length: isBus ? 0.92 : 0.46,
-      width: isBus ? 0.32 : 0.24,
-      height: isBus ? 0.28 : 0.14,
-      cabinLen: isBus ? 0.84 : 0.24,
-      cabinH: isBus ? 0.12 : 0.10,
+      length: isBus ? 0.98 : 0.48,
+      width: isBus ? 0.33 : 0.245,
+      height: isBus ? 0.27 : 0.125,
+      cabinLen: isBus ? 0.90 : 0.26,
+      cabinH: isBus ? 0.14 : 0.095,
       colorHex: vehiclePalette[i % vehiclePalette.length],
     });
   }
@@ -998,103 +1441,346 @@ export function buildSuenoDeBolivarLandmark(
     g.translate(0, 0.5, 0);
     return g;
   });
+  const wheelCylGeo = resourcePool.getGeometry('sueno_veh_wheel_cyl', () => {
+    const g = new THREE.CylinderGeometry(0.048, 0.048, 0.036, 8);
+    g.rotateZ(Math.PI * 0.5);
+    return g;
+  });
   const vehBodyMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, metalness: 0.24 }),
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      roughness: 0.28,
+      metalness: 0.26,
+      clearcoat: 0.78,
+      clearcoatRoughness: 0.16,
+      envMapIntensity: 0.86,
+    }),
   );
   const vehCabinMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.22, metalness: 0.35 }),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x162231,
+      roughness: 0.14,
+      metalness: 0.42,
+      clearcoat: 0.9,
+      envMapIntensity: 1.0,
+    }),
   );
+  const vehWheelMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85, metalness: 0.15 }),
+  );
+  const vehHeadlightMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xfff7d6 }),
+  );
+  const vehTaillightMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xef4444 }),
+  );
+
   const vehBodiesInst = new THREE.InstancedMesh(unitBoxGeo, vehBodyMat, vehicleSpecs.length);
   const vehCabinsInst = new THREE.InstancedMesh(unitBoxGeo, vehCabinMat, vehicleSpecs.length);
-  vehBodiesInst.frustumCulled = false;
-  vehCabinsInst.frustumCulled = false;
+  const vehWheelsInst = new THREE.InstancedMesh(wheelCylGeo, vehWheelMat, vehicleSpecs.length * 4);
+  const vehHeadlightsInst = new THREE.InstancedMesh(unitBoxGeo, vehHeadlightMat, vehicleSpecs.length);
+  const vehTaillightsInst = new THREE.InstancedMesh(unitBoxGeo, vehTaillightMat, vehicleSpecs.length);
+  const vehShadowsInst = new THREE.InstancedMesh(contactShadowGeo, contactShadowMat, vehicleSpecs.length);
+  for (const inst of [
+    vehBodiesInst,
+    vehCabinsInst,
+    vehWheelsInst,
+    vehHeadlightsInst,
+    vehTaillightsInst,
+    vehShadowsInst,
+  ]) {
+    inst.frustumCulled = false;
+  }
 
-  const tmpCol = new THREE.Color();
   for (let i = 0; i < vehicleSpecs.length; i++) {
     vehBodiesInst.setColorAt(i, tmpCol.setHex(vehicleSpecs[i].colorHex));
   }
   if (vehBodiesInst.instanceColor) vehBodiesInst.instanceColor.needsUpdate = true;
-  root.add(vehBodiesInst, vehCabinsInst);
+  root.add(
+    vehBodiesInst,
+    vehCabinsInst,
+    vehWheelsInst,
+    vehHeadlightsInst,
+    vehTaillightsInst,
+    vehShadowsInst,
+  );
 
-  // --- 10. INSTANCED SURROUNDING COMMERCIAL GATEWAY BUILDINGS (2 draw calls, NO castShadow!) ---
-  const bldgWallMat = trackMat(
+  // Parked cars in the SSW commercial forecourt lot (matching aerial Photo 4!)
+  const parkedCarsCount = 8;
+  const parkedBodiesInst = new THREE.InstancedMesh(unitBoxGeo, vehBodyMat, parkedCarsCount);
+  const parkedCabinsInst = new THREE.InstancedMesh(unitBoxGeo, vehCabinMat, parkedCarsCount);
+  const parkedYaw = -lotAngle + Math.PI * 0.5;
+  const cosLot = Math.cos(parkedYaw);
+  const sinLot = Math.sin(parkedYaw);
+  const parkedPalette = [0xf8fafc, 0xef4444, 0x334155, 0xfacc15, 0x94a3b8, 0x1d4ed8, 0xe2e8f0, 0x111827];
+  for (let i = 0; i < parkedCarsCount; i++) {
+    const row = i < 4 ? -0.95 : 0.95;
+    const col = ((i % 4) - 1.5) * 0.92;
+    const px = lotX + cosLot * col - sinLot * row;
+    const pz = lotZ + sinLot * col + cosLot * row;
+    dummy.position.set(px, 0.08, pz);
+    dummy.rotation.set(0, parkedYaw, 0);
+    dummy.scale.set(0.24, 0.125, 0.46);
+    dummy.updateMatrix();
+    parkedBodiesInst.setMatrixAt(i, dummy.matrix);
+    parkedBodiesInst.setColorAt(i, tmpCol.setHex(parkedPalette[i % parkedPalette.length]));
+
+    dummy.position.set(px, 0.205, pz);
+    dummy.scale.set(0.21, 0.09, 0.25);
+    dummy.updateMatrix();
+    parkedCabinsInst.setMatrixAt(i, dummy.matrix);
+  }
+  parkedBodiesInst.instanceMatrix.needsUpdate = true;
+  parkedCabinsInst.instanceMatrix.needsUpdate = true;
+  if (parkedBodiesInst.instanceColor) parkedBodiesInst.instanceColor.needsUpdate = true;
+  parkedBodiesInst.computeBoundingSphere();
+  parkedCabinsInst.computeBoundingSphere();
+  root.add(parkedBodiesInst, parkedCabinsInst);
+
+  // --- 10. ZARACAY-GRADE COMMERCIAL & RESIDENTIAL GATEWAY BUILDINGS (SHARED PBR FACADES + PITCHED ROOFS + ROTOPLAS TANKS!) ---
+  const makeFacadeMat = (map: THREE.Texture | null) =>
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map,
+        normalMap: textures?.facadeNormal ?? null,
+        normalScale: new THREE.Vector2(0.52, 0.52),
+        roughnessMap: textures?.facadeRoughness ?? null,
+        roughness: 0.8,
+        metalness: 0.08,
+      }),
+    );
+
+  const bldgWallMats = [
+    makeFacadeMat(textures?.facadeCommercial ?? fallbackFacadeTex),
+    makeFacadeMat(textures?.facadeResidential ?? fallbackFacadeTex),
+    makeFacadeMat(textures?.facadeModernGlass ?? fallbackFacadeTex),
+  ];
+  const gableRoofGeo = resourcePool.getGeometry('sueno_gabled_roof', createGabledRoofGeometry);
+  const zincRoofMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: gatewayFacadeTex,
+      color: 0xdbe3ec,
+      map: textures?.roofZinc ?? null,
+      normalMap: textures?.roofNormal ?? null,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.56,
+      metalness: 0.36,
+    }),
+  );
+  const terraRoofMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xd99b82,
+      map: textures?.roofTerracotta ?? null,
+      normalMap: textures?.roofNormal ?? null,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.78,
+      metalness: 0.05,
+    }),
+  );
+  const parapetMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xcbd2da,
+      map: textures?.concreteWeathered ?? null,
       roughness: 0.86,
       metalness: 0.04,
     }),
   );
-  const bldgRoofGeo = resourcePool.getGeometry('unit_roof_cap_bottom_pivot', () => {
-    const g = new THREE.BoxGeometry(1.06, 0.1, 1.06);
-    g.translate(0, 0.05, 0);
+  const rotoplasGeo = resourcePool.getGeometry('sueno_rotoplas_tank', () => {
+    const g = new THREE.CylinderGeometry(0.11, 0.125, 0.24, 8);
+    g.translate(0, 0.12, 0);
     return g;
   });
-  const bldgRoofMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.08 }),
+  const rotoplasMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.42, metalness: 0.12 }),
+  );
+  const awningMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68, metalness: 0.05 }),
   );
 
-  const gatewayBuildings: Array<{
+  interface GatewayBuildingSpec {
     x: number;
     z: number;
     w: number;
     h: number;
     d: number;
     yaw: number;
+    facadeStyle: 0 | 1 | 2;
+    roofStyle: 'zinc' | 'terra' | 'flat';
     wallHex: number;
-    roofHex: number;
-  }> = [];
-  const wallTones = [0xf2ece1, 0xe7dfd2, 0xdce4ea, 0xeadbc8, 0xe2e8f0, 0xf3e4d4];
-  const roofTones = [0x64748b, 0x8b5a44, 0x788492, 0x9c6e58, 0x52606e];
+    hasTank: boolean;
+    awningHex: number | null;
+  }
 
-  for (let i = 0; i < 28; i++) {
-    const a = (i / 28) * Math.PI * 2 + 0.09;
-    // Keep clear of the 4 wide avenues
-    const nearAve = avenueAngles.some((aa) => Math.abs(Math.atan2(Math.sin(a - aa), Math.cos(a - aa))) < 0.23);
+  const gatewayBuildings: GatewayBuildingSpec[] = [];
+  const wallTones = [0xf5efe6, 0xebe3d7, 0xe1e8ee, 0xf0e1cf, 0xe6ecf2, 0xf4e7d8, 0xdfe7e3];
+  const awningTones = [0x1d4ed8, 0xdc2626, 0x0f766e, 0xd97706, 0x1e40af];
+
+  // Ring of Santo Domingo 2-3 story commercial & residential blocks encircling Redondel Sueño de Bolívar
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2 + 0.09;
+    const nearAve = avenueAngles.some((aa) => Math.abs(Math.atan2(Math.sin(a - aa), Math.cos(a - aa))) < 0.24);
     if (nearAve) continue;
-    const rad = 8.4 + (i % 3) * 2.2 + hashSeed(i * 11.3) * 1.4;
+    // Skip right on top of the SSW parking forecourt
+    if (Math.abs(Math.atan2(Math.sin(a - lotAngle), Math.cos(a - lotAngle))) < 0.34) continue;
+    const rad = 9.0 + (i % 3) * 2.15 + hashSeed(i * 11.3) * 1.45;
+    const facadeStyle = (i % 3) as 0 | 1 | 2;
+    const roofStyle: GatewayBuildingSpec['roofStyle'] =
+      i % 4 === 0 ? 'flat' : i % 3 === 0 ? 'terra' : 'zinc';
     gatewayBuildings.push({
       x: Math.cos(a) * rad,
       z: Math.sin(a) * rad,
-      w: 1.55 + hashSeed(i * 4.7) * 1.25,
-      h: 0.92 + hashSeed(i * 9.1) * 1.35,
-      d: 1.45 + hashSeed(i * 6.3) * 1.1,
+      w: 1.65 + hashSeed(i * 4.7) * 1.35,
+      h: 1.05 + hashSeed(i * 9.1) * 1.45,
+      d: 1.5 + hashSeed(i * 6.3) * 1.15,
       yaw: -a + Math.PI * 0.5,
+      facadeStyle,
+      roofStyle,
       wallHex: wallTones[i % wallTones.length],
-      roofHex: roofTones[i % roofTones.length],
+      hasTank: i % 2 === 0,
+      awningHex: facadeStyle === 0 ? awningTones[i % awningTones.length] : null,
     });
   }
 
-  if (gatewayBuildings.length > 0) {
-    const bWallsInst = new THREE.InstancedMesh(unitBoxGeo, bldgWallMat, gatewayBuildings.length);
-    const bRoofsInst = new THREE.InstancedMesh(bldgRoofGeo, bldgRoofMat, gatewayBuildings.length);
-    bWallsInst.castShadow = false;
-    bWallsInst.receiveShadow = false;
-    bRoofsInst.castShadow = false;
-    bRoofsInst.receiveShadow = false;
+  // Commercial storefronts lining BOTH sides of Av. Calazacón along the Flota Imbabura sinkhole corridor (Photos 6 & 8!)
+  const corridorBldgs: Array<{ along: number; side: -1 | 1; w: number; h: number; d: number; style: 0 | 1 | 2 }> = [
+    { along: 8.6, side: -1, w: 2.3, h: 1.45, d: 1.7, style: 0 },
+    { along: 11.4, side: -1, w: 2.5, h: 1.18, d: 1.65, style: 0 }, // "Encomiendas / Vulcanizadora" low commercial block behind crater!
+    { along: 14.3, side: -1, w: 2.1, h: 1.75, d: 1.75, style: 1 },
+    { along: 17.2, side: -1, w: 2.4, h: 1.32, d: 1.65, style: 2 },
+    { along: 9.4, side: 1, w: 2.2, h: 1.62, d: 1.7, style: 2 },
+    { along: 12.6, side: 1, w: 2.4, h: 1.25, d: 1.6, style: 0 },
+    { along: 15.8, side: 1, w: 2.3, h: 1.55, d: 1.7, style: 1 },
+  ];
+  for (let i = 0; i < corridorBldgs.length; i++) {
+    const cb = corridorBldgs[i];
+    const lat = cb.side * (3.25 * 0.5 + 1.0 + cb.d * 0.5 + 0.55);
+    gatewayBuildings.push({
+      x: cos0 * cb.along + p0x * lat,
+      z: sin0 * cb.along + p0z * lat,
+      w: cb.w,
+      h: cb.h,
+      d: cb.d,
+      yaw: -avenueAngles[0] + (cb.side > 0 ? Math.PI : 0),
+      facadeStyle: cb.style,
+      roofStyle: i % 3 === 0 ? 'flat' : i % 2 === 0 ? 'zinc' : 'terra',
+      wallHex: wallTones[(i + 2) % wallTones.length],
+      hasTank: true,
+      awningHex: cb.style === 0 ? awningTones[i % awningTones.length] : null,
+    });
+  }
 
-    for (let i = 0; i < gatewayBuildings.length; i++) {
-      const b = gatewayBuildings[i];
-      dummy.position.set(b.x, 0.0, b.z);
+  // Group buildings by facade style (3 InstancedMesh draw calls) + roof style (3 draw calls) + tanks + awnings + contact shadows
+  for (let styleIdx = 0; styleIdx < 3; styleIdx++) {
+    const bucket = gatewayBuildings.filter((b) => b.facadeStyle === styleIdx);
+    if (bucket.length === 0) continue;
+    const inst = new THREE.InstancedMesh(unitBoxGeo, bldgWallMats[styleIdx], bucket.length);
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    for (let i = 0; i < bucket.length; i++) {
+      const b = bucket[i];
+      dummy.position.set(b.x, 0.02, b.z);
       dummy.rotation.set(0, b.yaw, 0);
       dummy.scale.set(b.w, b.h, b.d);
       dummy.updateMatrix();
-      bWallsInst.setMatrixAt(i, dummy.matrix);
-      bWallsInst.setColorAt(i, tmpCol.setHex(b.wallHex));
-
-      dummy.position.set(b.x, b.h, b.z);
-      dummy.scale.set(b.w, 1, b.d);
-      dummy.updateMatrix();
-      bRoofsInst.setMatrixAt(i, dummy.matrix);
-      bRoofsInst.setColorAt(i, tmpCol.setHex(b.roofHex));
+      inst.setMatrixAt(i, dummy.matrix);
+      inst.setColorAt(i, tmpCol.setHex(b.wallHex));
     }
-    bWallsInst.instanceMatrix.needsUpdate = true;
-    bRoofsInst.instanceMatrix.needsUpdate = true;
-    if (bWallsInst.instanceColor) bWallsInst.instanceColor.needsUpdate = true;
-    if (bRoofsInst.instanceColor) bRoofsInst.instanceColor.needsUpdate = true;
-    bWallsInst.computeBoundingSphere();
-    bRoofsInst.computeBoundingSphere();
-    root.add(bWallsInst, bRoofsInst);
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.computeBoundingSphere();
+    root.add(inst);
+  }
+
+  const zincBucket = gatewayBuildings.filter((b) => b.roofStyle === 'zinc');
+  const terraBucket = gatewayBuildings.filter((b) => b.roofStyle === 'terra');
+  const flatBucket = gatewayBuildings.filter((b) => b.roofStyle === 'flat');
+
+  const mountGableRoofs = (bucket: GatewayBuildingSpec[], mat: THREE.Material) => {
+    if (bucket.length === 0) return;
+    const inst = new THREE.InstancedMesh(gableRoofGeo, mat, bucket.length);
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    for (let i = 0; i < bucket.length; i++) {
+      const b = bucket[i];
+      dummy.position.set(b.x, b.h + 0.02, b.z);
+      dummy.rotation.set(0, b.yaw, 0);
+      dummy.scale.set(b.w * 1.05, 0.36 + (i % 3) * 0.08, b.d * 1.05);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    root.add(inst);
+  };
+  mountGableRoofs(zincBucket, zincRoofMat);
+  mountGableRoofs(terraBucket, terraRoofMat);
+
+  if (flatBucket.length > 0) {
+    const flatInst = new THREE.InstancedMesh(unitBoxGeo, parapetMat, flatBucket.length);
+    flatInst.castShadow = false;
+    for (let i = 0; i < flatBucket.length; i++) {
+      const b = flatBucket[i];
+      dummy.position.set(b.x, b.h + 0.02, b.z);
+      dummy.rotation.set(0, b.yaw, 0);
+      dummy.scale.set(b.w * 1.04, 0.14, b.d * 1.04);
+      dummy.updateMatrix();
+      flatInst.setMatrixAt(i, dummy.matrix);
+    }
+    flatInst.instanceMatrix.needsUpdate = true;
+    flatInst.computeBoundingSphere();
+    root.add(flatInst);
+  }
+
+  // Rooftop blue Rotoplas water tanks + ground-floor shop awnings + soft building contact shadows
+  const tankBldgs = gatewayBuildings.filter((b) => b.hasTank && b.roofStyle === 'flat');
+  if (tankBldgs.length > 0) {
+    const tankInst = new THREE.InstancedMesh(rotoplasGeo, rotoplasMat, tankBldgs.length);
+    for (let i = 0; i < tankBldgs.length; i++) {
+      const b = tankBldgs[i];
+      dummy.position.set(b.x + 0.25, b.h + 0.16, b.z - 0.15);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      tankInst.setMatrixAt(i, dummy.matrix);
+    }
+    tankInst.instanceMatrix.needsUpdate = true;
+    tankInst.computeBoundingSphere();
+    root.add(tankInst);
+  }
+
+  const awningBldgs = gatewayBuildings.filter((b) => b.awningHex !== null);
+  if (awningBldgs.length > 0) {
+    const awningInst = new THREE.InstancedMesh(unitBoxGeo, awningMat, awningBldgs.length);
+    for (let i = 0; i < awningBldgs.length; i++) {
+      const b = awningBldgs[i];
+      const fX = Math.sin(b.yaw) * (b.d * 0.5 + 0.18);
+      const fZ = Math.cos(b.yaw) * (b.d * 0.5 + 0.18);
+      dummy.position.set(b.x + fX, 0.52, b.z + fZ);
+      dummy.rotation.set(0.22, b.yaw, 0);
+      dummy.scale.set(b.w * 0.88, 0.06, 0.36);
+      dummy.updateMatrix();
+      awningInst.setMatrixAt(i, dummy.matrix);
+      awningInst.setColorAt(i, tmpCol.setHex(b.awningHex!));
+    }
+    awningInst.instanceMatrix.needsUpdate = true;
+    if (awningInst.instanceColor) awningInst.instanceColor.needsUpdate = true;
+    awningInst.computeBoundingSphere();
+    root.add(awningInst);
+  }
+
+  if (gatewayBuildings.length > 0) {
+    const bShadowsInst = new THREE.InstancedMesh(contactShadowGeo, contactShadowMat, gatewayBuildings.length);
+    for (let i = 0; i < gatewayBuildings.length; i++) {
+      const b = gatewayBuildings[i];
+      dummy.position.set(b.x, 0.035, b.z);
+      dummy.rotation.set(0, b.yaw, 0);
+      dummy.scale.set(b.w * 1.24, 1, b.d * 1.24);
+      dummy.updateMatrix();
+      bShadowsInst.setMatrixAt(i, dummy.matrix);
+    }
+    bShadowsInst.instanceMatrix.needsUpdate = true;
+    bShadowsInst.computeBoundingSphere();
+    root.add(bShadowsInst);
   }
 
   // --- LIVE ANIMATION TICK (Zero allocations per frame!) ---
@@ -1114,7 +1800,7 @@ export function buildSuenoDeBolivarLandmark(
     }
     fountainJetsInst.instanceMatrix.needsUpdate = true;
 
-    // 2. Smooth counter-clockwise traffic flow in 2 separate roundabout lanes
+    // 2. Smooth counter-clockwise traffic flow in 2 separate roundabout lanes (with 4 wheels, headlights, taillights & shadows!)
     for (let i = 0; i < vehicleSpecs.length; i++) {
       const v = vehicleSpecs[i];
       const theta = v.baseAngle + elapsedSec * v.angularSpeed;
@@ -1122,21 +1808,67 @@ export function buildSuenoDeBolivarLandmark(
       const vz = Math.sin(theta) * v.laneR;
       // Tangent heading for counter-clockwise motion around +Y
       const yaw = -theta;
+      const sinY = Math.sin(yaw);
+      const cosY = Math.cos(yaw);
+      const rightX = cosY;
+      const rightZ = -sinY;
 
-      dummy.position.set(vx, 0.085, vz);
+      dummy.position.set(vx, 0.105, vz);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(v.width, v.height, v.length);
       dummy.updateMatrix();
       vehBodiesInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(vx, 0.085 + v.height, vz);
+      dummy.position.set(vx - sinY * 0.02, 0.105 + v.height, vz - cosY * 0.02);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(v.width * 0.86, v.cabinH, v.cabinLen);
       dummy.updateMatrix();
       vehCabinsInst.setMatrixAt(i, dummy.matrix);
+
+      // Headlight & taillight strips
+      const halfL = v.length * 0.5 + 0.008;
+      dummy.position.set(vx + sinY * halfL, 0.105 + v.height * 0.42, vz + cosY * halfL);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(v.width * 0.78, 0.028, 0.014);
+      dummy.updateMatrix();
+      vehHeadlightsInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(vx - sinY * halfL, 0.105 + v.height * 0.44, vz - cosY * halfL);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(v.width * 0.78, 0.028, 0.014);
+      dummy.updateMatrix();
+      vehTaillightsInst.setMatrixAt(i, dummy.matrix);
+
+      // Soft ground contact shadow
+      dummy.position.set(vx, 0.088, vz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(v.width * 1.48, 1, v.length * 1.24);
+      dummy.updateMatrix();
+      vehShadowsInst.setMatrixAt(i, dummy.matrix);
+
+      // 4 rotating wheels planted on the asphalt
+      const wxOff = v.width * 0.48;
+      const wzOff = v.length * 0.31;
+      for (let wi = 0; wi < 4; wi++) {
+        const sx = wi % 2 === 0 ? -wxOff : wxOff;
+        const sz = wi < 2 ? wzOff : -wzOff;
+        dummy.position.set(
+          vx + rightX * sx + sinY * sz,
+          0.118,
+          vz + rightZ * sx + cosY * sz,
+        );
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        vehWheelsInst.setMatrixAt(i * 4 + wi, dummy.matrix);
+      }
     }
     vehBodiesInst.instanceMatrix.needsUpdate = true;
     vehCabinsInst.instanceMatrix.needsUpdate = true;
+    vehWheelsInst.instanceMatrix.needsUpdate = true;
+    vehHeadlightsInst.instanceMatrix.needsUpdate = true;
+    vehTaillightsInst.instanceMatrix.needsUpdate = true;
+    vehShadowsInst.instanceMatrix.needsUpdate = true;
 
     // 3. Gentle equatorial breeze wave on the 3 Santo Domingo flags
     for (let i = 0; i < animatedFlags.length; i++) {

@@ -75,7 +75,7 @@ export function AutoShowcaseNarrator({
         hasReferences ? 'max-w-[404px]' : 'max-w-[356px]'
       } rounded-[24px] backdrop-blur-2xl backdrop-saturate-[190%] border overflow-hidden transition-all duration-300 ease-out ${surfaceClass}`}
     >
-      {/* Ultra-slim 5:00 overall progress track */}
+      {/* Ultra-slim 4:30 overall progress track */}
       <div
         aria-hidden="true"
         className={`h-[3px] w-full ${mobileModalOpen ? 'bg-white/10' : 'bg-slate-900/[0.08]'}`}
@@ -99,7 +99,7 @@ export function AutoShowcaseNarrator({
 
           <div className="shrink-0 flex items-center gap-0.5">
             <span className={`text-[10.5px] font-mono tabular-nums mr-1 ${subtleText}`}>
-              {formatShowcaseClock(elapsedSec)}/05:00
+              {formatShowcaseClock(elapsedSec)}/{formatShowcaseClock(AUTO_SHOWCASE_TOTAL_SEC)}
             </span>
             <button
               type="button"

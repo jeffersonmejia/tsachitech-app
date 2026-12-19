@@ -1016,7 +1016,7 @@ test('5-minute automatic showcase script totals exact 300s with progressive 5-st
   } = await import('../data/autoShowcaseScript');
 
   assert.equal(AUTO_IDLE_START_SEC, 7);
-  assert.equal(AUTO_SHOWCASE_TOTAL_SEC, 300);
+  assert.equal(AUTO_SHOWCASE_TOTAL_SEC, 270);
   assert.ok(AUTO_SHOWCASE_CHAPTERS.length >= 10);
 
   let expectedStart = 0;
@@ -1038,7 +1038,7 @@ test('5-minute automatic showcase script totals exact 300s with progressive 5-st
     if (ch.action.containmentStageAtHalf !== undefined) stagesSeen.add(ch.action.containmentStageAtHalf);
     expectedStart = ch.endSec;
   }
-  assert.equal(expectedStart, 300, 'Total automatic showcase duration must equal exactly 300 seconds (5 minutes)');
+  assert.equal(expectedStart, 270, 'Total automatic showcase duration must equal exactly 270 seconds (4 min 30 s)');
   for (const stage of [0, 1, 2, 3, 4, 5]) {
     assert.ok(stagesSeen.has(stage), `Showcase must include 3D containment stage ${stage}`);
   }
@@ -1056,10 +1056,10 @@ test('5-minute automatic showcase script totals exact 300s with progressive 5-st
 
   assert.equal(formatShowcaseClock(0), '00:00');
   assert.equal(formatShowcaseClock(125), '02:05');
-  assert.equal(formatShowcaseClock(300), '05:00');
+  assert.equal(formatShowcaseClock(270), '04:30');
   assert.equal(getShowcaseChapterAt(0).chapter.id, 'bomboli_zaracay');
   assert.equal(getShowcaseChapterAt(0).chapter.action.cameraPreset, 'rio_pove');
-  assert.equal(getShowcaseChapterAt(299).chapter.id, 'referencias_apa');
+  assert.equal(getShowcaseChapterAt(269).chapter.id, 'referencias_apa');
 });
 
 test('Mapped Zaracay sinkholes, local/imported repair materials, and structural resistance evaluator are realistic and valid', () => {

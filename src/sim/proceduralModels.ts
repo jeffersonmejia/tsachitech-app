@@ -754,162 +754,346 @@ export function createRealisticVehicleRig(
     polygonOffsetFactor: -5,
     polygonOffsetUnits: -5,
   });
+  const isFlotaCoach = kind === 'bus' && livery === 'flota_imbabura';
   const headlightBeam = new THREE.Mesh(SHARED_HEADLIGHT_BEAM_GEO, headlightBeamMat);
-  headlightBeam.position.set(0, 0.025, kind === 'bus' ? 0.86 : 0.68);
-  headlightBeam.scale.set(kind === 'bus' ? 1.25 : 0.95, 1, kind === 'bus' ? 1.25 : 0.95);
+  headlightBeam.position.set(0, 0.025, isFlotaCoach ? 1.06 : kind === 'bus' ? 0.86 : 0.68);
+  headlightBeam.scale.set(
+    isFlotaCoach ? 1.48 : kind === 'bus' ? 1.25 : 0.95,
+    1,
+    isFlotaCoach ? 1.48 : kind === 'bus' ? 1.25 : 0.95,
+  );
   headlightBeam.visible = false;
   group.add(headlightBeam);
 
   if (kind === 'bus') {
     const isFlotaImbabura = livery === 'flota_imbabura';
-    // Authentic Santo Domingo bus: Flota Imbabura interprovincial coach OR Cia. Ejecutrans urban bus
+    // Authentic Santo Domingo bus: Flota Imbabura 3-axle interprovincial coach OR Cia. Ejecutrans urban bus
     const busSideMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: isFlotaImbabura ? textures.busFlotaImbaburaSide : textures.busEjecutransSide,
-      roughness: 0.34,
-      metalness: 0.16,
-      clearcoat: 0.58,
-      clearcoatRoughness: 0.22,
-      envMapIntensity: 0.75,
+      roughness: isFlotaImbabura ? 0.26 : 0.34,
+      metalness: isFlotaImbabura ? 0.22 : 0.16,
+      clearcoat: isFlotaImbabura ? 0.82 : 0.58,
+      clearcoatRoughness: isFlotaImbabura ? 0.14 : 0.22,
+      envMapIntensity: isFlotaImbabura ? 0.92 : 0.75,
     });
     const busRoofMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: isFlotaImbabura ? textures.busFlotaImbaburaRoof : textures.busEjecutransRoof,
-      roughness: 0.58,
-      metalness: 0.08,
-      envMapIntensity: 0.38,
+      roughness: isFlotaImbabura ? 0.44 : 0.58,
+      metalness: 0.1,
+      envMapIntensity: 0.48,
     });
     const busFrontMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: isFlotaImbabura ? textures.busFlotaImbaburaFront : textures.busEjecutransFront,
-      roughness: 0.26,
-      metalness: 0.18,
-      clearcoat: 0.7,
-      clearcoatRoughness: 0.16,
-      envMapIntensity: 0.88,
+      roughness: 0.22,
+      metalness: 0.2,
+      clearcoat: 0.82,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 0.95,
     });
     const busRearMat = new THREE.MeshPhysicalMaterial({
-      color: isFlotaImbabura ? 0x1d4ed8 : 0xf24c1e,
-      roughness: 0.42,
-      metalness: 0.16,
-      clearcoat: 0.5,
-      clearcoatRoughness: 0.25,
-      envMapIntensity: 0.6,
+      color: isFlotaImbabura ? 0x1e3a8a : 0xf24c1e,
+      roughness: 0.36,
+      metalness: 0.18,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.2,
+      envMapIntensity: 0.68,
     });
     const busUnderMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.85,
-      metalness: 0.2,
+      color: 0x111827,
+      roughness: 0.86,
+      metalness: 0.22,
     });
     const mirrorHousingMat = new THREE.MeshStandardMaterial({
       color: isFlotaImbabura ? 0xf8fafc : 0xea3c19,
-      roughness: 0.32,
-      metalness: 0.24,
+      roughness: 0.28,
+      metalness: 0.28,
     });
     const mirrorArmMat = new THREE.MeshStandardMaterial({
       color: isFlotaImbabura ? 0x1e3a8a : 0x1a2d6d,
-      roughness: 0.4,
-      metalness: 0.35,
+      roughness: 0.36,
+      metalness: 0.42,
     });
     const amberMarkerMat = new THREE.MeshStandardMaterial({
       color: 0xfbbf24,
       emissive: 0xf59e0b,
-      emissiveIntensity: 1.4,
-      roughness: 0.25,
+      emissiveIntensity: 1.55,
+      roughness: 0.22,
     });
 
-    // Main sculpted bus chassis hull (BoxGeometry face order: +X, -X, +Y, -Y, +Z front, -Z rear)
-    const busBody = new THREE.Mesh(
-      new THREE.BoxGeometry(
-        isFlotaImbabura ? 0.265 : 0.255,
-        isFlotaImbabura ? 0.295 : 0.265,
-        isFlotaImbabura ? 0.85 : 0.78,
-      ),
-      [busSideMat, busSideMat, busRoofMat, busUnderMat, busFrontMat, busRearMat],
-    );
-    busBody.position.y = isFlotaImbabura ? 0.2 : 0.185;
-    group.add(busBody);
+    if (isFlotaImbabura) {
+      // --- FULL-SCALE 3-AXLE DOUBLE-DECK INTERPROVINCIAL COACH (FLOTA IMBABURA DISCO 34 · IAA-2586) ---
+      const darkTrimMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        roughness: 0.32,
+        metalness: 0.42,
+      });
+      const whiteFiberglassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xf8fafc,
+        roughness: 0.26,
+        metalness: 0.14,
+        clearcoat: 0.78,
+        clearcoatRoughness: 0.14,
+        envMapIntensity: 0.82,
+      });
+      const chromeTrimMat = new THREE.MeshStandardMaterial({
+        color: 0xdbe4ee,
+        roughness: 0.2,
+        metalness: 0.84,
+        envMapIntensity: 1.0,
+      });
+      const crimsonAccentMat = new THREE.MeshPhysicalMaterial({
+        color: 0xb91c1c,
+        roughness: 0.3,
+        metalness: 0.22,
+        clearcoat: 0.7,
+      });
+      const wheelArchMat = new THREE.MeshStandardMaterial({
+        color: 0x0b1019,
+        roughness: 0.88,
+        metalness: 0.12,
+      });
 
-    // Sleek dark aerodynamic upper front brow + 4 glowing amber roof clearance lights (photo #3)
-    const frontBrow = new THREE.Mesh(
-      new THREE.BoxGeometry(0.245, 0.032, 0.085),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.28, metalness: 0.42 }),
-    );
-    frontBrow.position.set(0, 0.326, 0.335);
-    frontBrow.rotation.x = 0.2;
-    group.add(frontBrow);
+      // 1. Main high-deck coach monocoque hull (0.32 W x 0.36 H x 1.06 L)
+      const busBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.36, 1.06),
+        [busSideMat, busSideMat, busRoofMat, busUnderMat, busFrontMat, busRearMat],
+      );
+      busBody.position.y = 0.245;
+      group.add(busBody);
 
-    const markerGeo = new THREE.BoxGeometry(0.018, 0.012, 0.014);
-    for (const mx of [-0.075, -0.025, 0.025, 0.075]) {
-      const m = new THREE.Mesh(markerGeo, amberMarkerMat);
-      m.position.set(mx, 0.344, 0.365);
-      group.add(m);
+      // 2. Sculpted rounded upper roof crown & side eaves fairing (eliminates sharp toy box edges!)
+      const roofCrown = new THREE.Mesh(
+        new THREE.BoxGeometry(0.292, 0.022, 1.01),
+        busRoofMat,
+      );
+      roofCrown.position.set(0, 0.432, -0.005);
+      group.add(roofCrown);
+      for (const side of [-1, 1]) {
+        const roofEave = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.024, 1.03), whiteFiberglassMat);
+        roofEave.position.set(side * 0.15, 0.424, -0.005);
+        roofEave.rotation.z = side * -0.45;
+        group.add(roofEave);
+
+        // Lower baggage-compartment chrome molding & dark rubber rub-rail along both flanks
+        const rubRail = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.016, 1.02), darkTrimMat);
+        rubRail.position.set(side * 0.161, 0.095, 0);
+        const chromeBelt = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.01, 0.96), chromeTrimMat);
+        chromeBelt.position.set(side * 0.162, 0.175, 0.01);
+        group.add(rubRail, chromeBelt);
+
+        // Side amber clearance markers along the coach flanks
+        for (const sz of [-0.38, -0.06, 0.24]) {
+          const sm = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.01, 0.02), amberMarkerMat);
+          sm.position.set(side * 0.162, 0.112, sz);
+          group.add(sm);
+        }
+      }
+
+      // 3. Aerodynamic sloped upper windshield brow & 5 glowing amber roof marker lights
+      const frontBrow = new THREE.Mesh(new THREE.BoxGeometry(0.305, 0.044, 0.11), darkTrimMat);
+      frontBrow.position.set(0, 0.415, 0.495);
+      frontBrow.rotation.x = 0.34;
+      const frontVisor = new THREE.Mesh(new THREE.BoxGeometry(0.295, 0.018, 0.052), whiteFiberglassMat);
+      frontVisor.position.set(0, 0.436, 0.505);
+      frontVisor.rotation.x = 0.25;
+      group.add(frontBrow, frontVisor);
+
+      const markerGeo = new THREE.BoxGeometry(0.018, 0.012, 0.016);
+      for (const mx of [-0.11, -0.055, 0, 0.055, 0.11]) {
+        const m = new THREE.Mesh(markerGeo, amberMarkerMat);
+        m.position.set(mx, 0.443, 0.528);
+        group.add(m);
+      }
+
+      // 4. Sculpted lower fiberglass front bumper, dark intake grille, license plate & quad LED headlights
+      const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(0.326, 0.066, 0.054), whiteFiberglassMat);
+      frontBumper.position.set(0, 0.095, 0.532);
+      const frontGrille = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.032, 0.016), darkTrimMat);
+      frontGrille.position.set(0, 0.098, 0.556);
+      const frontChromeBar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.01, 0.014), chromeTrimMat);
+      frontChromeBar.position.set(0, 0.132, 0.552);
+      const frontSpoiler = new THREE.Mesh(new THREE.BoxGeometry(0.312, 0.022, 0.038), darkTrimMat);
+      frontSpoiler.position.set(0, 0.056, 0.536);
+      group.add(frontBumper, frontGrille, frontChromeBar, frontSpoiler);
+
+      const hlMainGeo = new THREE.BoxGeometry(0.056, 0.024, 0.016);
+      const hlFogGeo = new THREE.BoxGeometry(0.028, 0.016, 0.014);
+      for (const sx of [-0.115, 0.115]) {
+        const hl = new THREE.Mesh(hlMainGeo, HEADLIGHT_MAT);
+        hl.position.set(sx, 0.114, 0.556);
+        const fog = new THREE.Mesh(hlFogGeo, amberMarkerMat);
+        fog.position.set(sx * 0.92, 0.078, 0.558);
+        group.add(hl, fog);
+      }
+
+      // 5. Iconic long forward-swept interprovincial coach side mirrors (white fiberglass arms + split mirror heads)
+      for (const side of [-1, 1]) {
+        const armTop = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.015, 0.105), whiteFiberglassMat);
+        armTop.position.set(side * 0.165, 0.365, 0.545);
+        armTop.rotation.y = side * -0.14;
+        const armDrop = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.075, 0.024), mirrorArmMat);
+        armDrop.position.set(side * 0.178, 0.325, 0.585);
+        const mirrorPod = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.088, 0.034), mirrorHousingMat);
+        mirrorPod.position.set(side * 0.184, 0.295, 0.594);
+        const mirrorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.074, 0.008), GLASS_MAT);
+        mirrorGlass.position.set(side * 0.184, 0.295, 0.576);
+        group.add(armTop, armDrop, mirrorPod, mirrorGlass);
+      }
+
+      // 6. Detailed Rooftop HVAC Condenser Pod + Rear Emergency Escape Hatch (exact match to overhead news photos!)
+      const acPodBase = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.038, 0.27), whiteFiberglassMat);
+      acPodBase.position.set(0, 0.456, 0.17);
+      const acPodVent = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.012, 0.19), darkTrimMat);
+      acPodVent.position.set(0, 0.476, 0.17);
+      const rearHatchFrame = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.02, 0.135), darkTrimMat);
+      rearHatchFrame.position.set(0, 0.448, -0.34);
+      const rearHatchLid = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.012, 0.118), whiteFiberglassMat);
+      rearHatchLid.position.set(0, 0.458, -0.34);
+      const frontHatch = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.014, 0.09), darkTrimMat);
+      frontHatch.position.set(0, 0.446, 0.375);
+      group.add(acPodBase, acPodVent, rearHatchFrame, rearHatchLid, frontHatch);
+
+      // 7. Detailed Rear Engine Deck (tinted upper rear glass, Flota Imbabura crimson/navy bands, vents & vertical LED tail clusters)
+      const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.105, 0.016), GLASS_MAT);
+      rearGlass.position.set(0, 0.325, -0.532);
+      const rearCrimsonBand = new THREE.Mesh(new THREE.BoxGeometry(0.312, 0.054, 0.014), crimsonAccentMat);
+      rearCrimsonBand.position.set(0, 0.232, -0.531);
+      const rearEngineGrille = new THREE.Mesh(new THREE.BoxGeometry(0.185, 0.072, 0.016), darkTrimMat);
+      rearEngineGrille.position.set(0, 0.145, -0.532);
+      const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(0.324, 0.048, 0.042), whiteFiberglassMat);
+      rearBumper.position.set(0, 0.085, -0.534);
+      group.add(rearGlass, rearCrimsonBand, rearEngineGrille, rearBumper);
+
+      const tailClusterGeo = new THREE.BoxGeometry(0.036, 0.095, 0.018);
+      for (const sx of [-0.128, 0.128]) {
+        const tl = new THREE.Mesh(tailClusterGeo, brakeLightsMat);
+        tl.position.set(sx, 0.148, -0.535);
+        group.add(tl);
+      }
+      // High-mount third LED brake light bar on rear roof spoiler
+      const highBrake = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.016, 0.016), brakeLightsMat);
+      highBrake.position.set(0, 0.405, -0.534);
+      group.add(highBrake);
+
+      // 8. 3 Heavy-Duty Coach Axles (6 Rotating Wheels: 1 Front Steer + 2 Rear Tandem Twin Axles!) + Dark Wheel Wells
+      const coachAxleZ = [0.325, -0.215, -0.355];
+      const wheelWellGeo = new THREE.BoxGeometry(0.038, 0.105, 0.125);
+      for (const wz of coachAxleZ) {
+        for (const side of [-1, 1]) {
+          const well = new THREE.Mesh(wheelWellGeo, wheelArchMat);
+          well.position.set(side * 0.148, 0.072, wz);
+          group.add(well);
+
+          const w = createWheelAssembly(side * 0.156, 0.056, wz);
+          w.scale.set(1.24, 1.38, 1.38);
+          wheels.push(w);
+          group.add(w);
+        }
+      }
+
+      const shadowMat = new THREE.MeshBasicMaterial({
+        map: textures.contactShadowSoft,
+        transparent: true,
+        opacity: 0.86,
+        depthWrite: false,
+      });
+      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 1.28), shadowMat);
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.y = 0.008;
+      group.add(shadow);
+    } else {
+      // --- STANDARD SANTO DOMINGO URBAN BUS (CIA. EJECUTRANS) ---
+      const busBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.255, 0.265, 0.78),
+        [busSideMat, busSideMat, busRoofMat, busUnderMat, busFrontMat, busRearMat],
+      );
+      busBody.position.y = 0.185;
+      group.add(busBody);
+
+      // Sleek dark aerodynamic upper front brow + 4 glowing amber roof clearance lights
+      const frontBrow = new THREE.Mesh(
+        new THREE.BoxGeometry(0.245, 0.032, 0.085),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.28, metalness: 0.42 }),
+      );
+      frontBrow.position.set(0, 0.326, 0.335);
+      frontBrow.rotation.x = 0.2;
+      group.add(frontBrow);
+
+      const markerGeo = new THREE.BoxGeometry(0.018, 0.012, 0.014);
+      for (const mx of [-0.075, -0.025, 0.025, 0.075]) {
+        const m = new THREE.Mesh(markerGeo, amberMarkerMat);
+        m.position.set(mx, 0.344, 0.365);
+        group.add(m);
+      }
+
+      // Iconic tall forward-arching twin side mirrors
+      for (const side of [-1, 1]) {
+        const armTop = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.012, 0.065), mirrorArmMat);
+        armTop.position.set(side * 0.132, 0.295, 0.395);
+        const mirrorPod = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.068, 0.028), mirrorHousingMat);
+        mirrorPod.position.set(side * 0.144, 0.255, 0.422);
+        group.add(armTop, mirrorPod);
+      }
+
+      // Rear tinted window & roof A/C unit
+      const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.09, 0.014), GLASS_MAT);
+      rearGlass.position.set(0, 0.242, -0.392);
+      const acPod = new THREE.Mesh(
+        new THREE.BoxGeometry(0.15, 0.028, 0.2),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.42, metalness: 0.2 }),
+      );
+      acPod.position.set(0, 0.328, -0.05);
+      const rearStripe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.045, 0.012),
+        new THREE.MeshStandardMaterial({ color: 0x1a2d6d, roughness: 0.4 }),
+      );
+      rearStripe.position.set(0, 0.165, -0.392);
+      group.add(rearGlass, acPod, rearStripe);
+
+      // Lower silver-chrome front skirt bumper & dual bright LED headlights / brake taillights
+      const bumper = new THREE.Mesh(
+        new THREE.BoxGeometry(0.26, 0.036, 0.026),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.32, metalness: 0.62 }),
+      );
+      bumper.position.set(0, 0.072, 0.392);
+      group.add(bumper);
+
+      const lightGeo = new THREE.BoxGeometry(0.048, 0.022, 0.014);
+      for (const sx of [-0.088, 0.088]) {
+        const hl = new THREE.Mesh(lightGeo, HEADLIGHT_MAT);
+        hl.position.set(sx, 0.105, 0.392);
+        const tl = new THREE.Mesh(lightGeo, brakeLightsMat);
+        tl.position.set(sx, 0.115, -0.394);
+        group.add(hl, tl);
+      }
+
+      // Heavy-duty Hino 500 bus tires with silver alloy hubs
+      for (const [wx, wz] of [
+        [-0.124, 0.235],
+        [0.124, 0.235],
+        [-0.124, -0.225],
+        [0.124, -0.225],
+      ]) {
+        const w = createWheelAssembly(wx, 0.046, wz);
+        w.scale.set(1.15, 1.2, 1.2);
+        wheels.push(w);
+        group.add(w);
+      }
+
+      const shadowMat = new THREE.MeshBasicMaterial({
+        map: textures.contactShadowSoft,
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false,
+      });
+      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.96), shadowMat);
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.y = 0.008;
+      group.add(shadow);
     }
-
-    // Iconic tall forward-arching twin side mirrors (orange/red pods on dark navy arms!)
-    for (const side of [-1, 1]) {
-      const armTop = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.012, 0.065), mirrorArmMat);
-      armTop.position.set(side * 0.132, 0.295, 0.395);
-      const mirrorPod = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.068, 0.028), mirrorHousingMat);
-      mirrorPod.position.set(side * 0.144, 0.255, 0.422);
-      group.add(armTop, mirrorPod);
-    }
-
-    // Rear tinted window & roof A/C unit + emergency ventilation hatch
-    const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.09, 0.014), GLASS_MAT);
-    rearGlass.position.set(0, 0.242, -0.392);
-    const acPod = new THREE.Mesh(
-      new THREE.BoxGeometry(0.15, 0.028, 0.2),
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.42, metalness: 0.2 }),
-    );
-    acPod.position.set(0, 0.328, -0.05);
-    const rearStripe = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.045, 0.012),
-      new THREE.MeshStandardMaterial({ color: 0x1a2d6d, roughness: 0.4 }),
-    );
-    rearStripe.position.set(0, 0.165, -0.392);
-    group.add(rearGlass, acPod, rearStripe);
-
-    // Lower silver-chrome front skirt bumper & dual bright LED headlights / brake taillights
-    const bumper = new THREE.Mesh(
-      new THREE.BoxGeometry(0.26, 0.036, 0.026),
-      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.32, metalness: 0.62 }),
-    );
-    bumper.position.set(0, 0.072, 0.392);
-    group.add(bumper);
-
-    const lightGeo = new THREE.BoxGeometry(0.048, 0.022, 0.014);
-    for (const sx of [-0.088, 0.088]) {
-      const hl = new THREE.Mesh(lightGeo, HEADLIGHT_MAT);
-      hl.position.set(sx, 0.105, 0.392);
-      const tl = new THREE.Mesh(lightGeo, brakeLightsMat);
-      tl.position.set(sx, 0.115, -0.394);
-      group.add(hl, tl);
-    }
-
-    // Heavy-duty Hino 500 bus tires with silver alloy hubs
-    for (const [wx, wz] of [
-      [-0.124, 0.235],
-      [0.124, 0.235],
-      [-0.124, -0.225],
-      [0.124, -0.225],
-    ]) {
-      const w = createWheelAssembly(wx, 0.046, wz);
-      w.scale.set(1.15, 1.2, 1.2);
-      wheels.push(w);
-      group.add(w);
-    }
-
-    const shadowMat = new THREE.MeshBasicMaterial({
-      map: textures.contactShadowSoft,
-      transparent: true,
-      opacity: 0.82,
-      depthWrite: false,
-    });
-    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.96), shadowMat);
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.008;
-    group.add(shadow);
   } else {
     const bodyMat = new THREE.MeshPhysicalMaterial({
       color: bodyHex,

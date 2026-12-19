@@ -86,11 +86,11 @@ export const SOCAVON_SCENARIO_CORRIDORS: Record<string, SocavonScenarioCorridor>
     startLon: -79.19555,
     holeLat: -0.25352,
     holeLon: -79.19665,
-    worldStart: [-59.99, 0.696, 0.54],
+    worldStart: [-55.6, 0.696, 1.52],
     worldHole: [-65.65, 0.696, -0.73],
-    // Camera angled from SE over open avenue framing Flota Imbabura, crater, Redondel Sueño de Bolívar & Cerro Bombolí
-    camApproachOffset: [3.1, 3.0, 4.5],
-    camCloseOffset: [2.0, 2.15, 3.1],
+    // Camera angled from SE over open avenue framing the giant chasm, pouring pipes, Flota Imbabura & Redondel Sueño de Bolívar
+    camApproachOffset: [4.8, 4.2, 6.6],
+    camCloseOffset: [3.4, 3.1, 4.9],
   },
   socavon_29_de_mayo: {
     socavonId: 'socavon_29_de_mayo',
@@ -385,51 +385,73 @@ export function evaluateBusSocavonScenario(
       );
     }
   } else if (mode === 'alerta_1km') {
-    // SCENARIO 2: Early 1.0 km (1000 m) advance alert — NEVER too close to the hole!
+    // SCENARIO 2: Sinkhole ALREADY open + Early 1.0 km alert with realistic reaction time & progressive braking
+    // Bus does NOT stop abruptly — decelerates smoothly and halts with wide open-asphalt clearance far from the rim!
+    const isSueno = cor.socavonId === 'socavon_sueno_bolivar';
     holeFormation01 = 1;
     hideBarricades = false;
     const alertSec = 1.0;
-    const stopSec = 5.8;
-    const stopFrac = 0.56;
+    const reactionEndSec = 1.72; // 0.72 s driver perception-reaction + initial brake pedal touch (no instant stop!)
+    const stopSec = 6.05; // 4.33 s smooth progressive hydraulic deceleration
+    const alertFrac = isSueno ? 0.1 : 0.14;
+    const reactionFrac = isSueno ? 0.185 : 0.235;
+    const stopFrac = isSueno ? 0.44 : 0.56; // Leaves ~3.3 world units (~54 m) of open intact asphalt before giant Bolívar crater
+    const finalSafeM = isSueno ? 54.0 : 42.0;
     const cruiseKmh = 52;
+    const reactionEndKmh = 46.5;
 
     if (t < alertSec) {
       const u = clamp01(t / alertSec);
-      corridorFrac = u * 0.14;
+      corridorFrac = u * alertFrac;
       progress01 = clamp01(corridorFrac / stopFrac);
       speedKmh = cruiseKmh;
       distanceToHoleM = Number((1140 - u * 140).toFixed(0));
       phase = 'approaching';
       alertTriggered = false;
       brakeIntensity = 0;
-    } else if (t < stopSec) {
-      const u = clamp01((t - alertSec) / (stopSec - alertSec));
-      const decelEase = 1 - Math.pow(1 - u, 2);
-      corridorFrac = 0.14 + decelEase * (stopFrac - 0.14);
+    } else if (t < reactionEndSec) {
+      // Driver hears early 1 km alert, lifts throttle and begins applying hydraulic brakes progressively
+      const u = clamp01((t - alertSec) / (reactionEndSec - alertSec));
+      const smoothU = u * u * (3 - 2 * u);
+      corridorFrac = alertFrac + u * (reactionFrac - alertFrac);
       progress01 = clamp01(corridorFrac / stopFrac);
-      speedKmh = Number((cruiseKmh * (1 - u)).toFixed(1));
-      distanceToHoleM = Number((1000 - decelEase * (1000 - 42)).toFixed(1));
+      speedKmh = Number((cruiseKmh - smoothU * (cruiseKmh - reactionEndKmh)).toFixed(1));
+      distanceToHoleM = Number((1000 - u * 155).toFixed(1));
       phase = 'alert_braking';
       alertTriggered = true;
-      brakeIntensity = 0.72;
-      busPitchRad = 0.028 * (1 - u);
+      brakeIntensity = Number((0.15 + smoothU * 0.45).toFixed(2));
+      busPitchRad = Number((smoothU * 0.022).toFixed(4));
+    } else if (t < stopSec) {
+      // Smooth progressive deceleration with ample stopping distance (comfortable, non-abrupt halt)
+      const u = clamp01((t - reactionEndSec) / (stopSec - reactionEndSec));
+      const decelEase = 1 - Math.pow(1 - u, 2.15);
+      corridorFrac = reactionFrac + decelEase * (stopFrac - reactionFrac);
+      progress01 = clamp01(corridorFrac / stopFrac);
+      speedKmh = Number((reactionEndKmh * Math.pow(1 - u, 1.15)).toFixed(1));
+      distanceToHoleM = Number((845 - decelEase * (845 - finalSafeM)).toFixed(1));
+      phase = 'alert_braking';
+      alertTriggered = true;
+      brakeIntensity = Number((0.6 + Math.sin(u * Math.PI) * 0.24).toFixed(2));
+      busPitchRad = Number((0.022 + Math.sin(u * Math.PI) * 0.014 * (1 - u * 0.35)).toFixed(4));
     } else {
       corridorFrac = stopFrac;
       progress01 = 1;
       speedKmh = 0;
-      distanceToHoleM = 42.0;
+      distanceToHoleM = finalSafeM;
       phase = 'stopped_safe';
       alertTriggered = true;
-      brakeIntensity = 0.6;
+      brakeIntensity = 0.55;
+      busPitchRad = 0;
     }
   } else {
-    // SCENARIO 3: Preventive early alert at 350 m (NOT dangerously close to the lip!) -> safe stop ~18.5 m before crater
+    // SCENARIO 3: Preventive early alert at 350 m (NOT dangerously close to the lip!) -> safe stop well before crater
+    const isSueno = cor.socavonId === 'socavon_sueno_bolivar';
     holeFormation01 = 1;
     hideBarricades = false;
     const alertSec = BUS_SCENARIO_TARGET.alertTriggerSec;
     const reactionSec = 0.25;
     const stopSec = BUS_SCENARIO_TARGET.fullStopSec;
-    const stopFrac = 0.7;
+    const stopFrac = isSueno ? 0.56 : 0.7;
     const cruiseKmh = 46;
 
     if (t < alertSec) {

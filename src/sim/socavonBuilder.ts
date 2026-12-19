@@ -26,7 +26,6 @@ function hashSeed(n: number): number {
  *  - Pass 2: Far-Plane Depth Clear Portal
  *  - Pass 3: Recessed 3D Hollow Cavity Rim, Undercut Walls & Dripping Curtain
  *  - Pass 4: Outer Wet Cracked Asphalt Collar (open in the center)
- * Higher-frequency asphalt tear harmonics replicate real jagged fractured road rims.
  */
 function evalJaggedHoleRadius(angle: number, baseRadius: number, seed: number): number {
   const wobble =
@@ -41,12 +40,12 @@ function evalJaggedHoleRadius(angle: number, baseRadius: number, seed: number): 
 
 /**
  * Procedural 512x256 vertical cross-section texture for the interior vertical walls
- * of the deep hollow sinkhole matching real Santo Domingo / Ecuadorian sinkholes:
+ * of the deep hollow sinkhole:
  *  - Top 0..8.5%: Razor-sharp cut dark wet asphalt pavement slab
  *  - 8.5..18%: Compacted grey/tan crushed-stone aggregate sub-base
  *  - 18..31%: Distinct dark volcanic topsoil / humus charcoal band
- *  - 31..72%: Saturated Santo Domingo red-ochre & brown eroded clay with wet strata
- *  - 72..100%: Deep undercut damp cavern shadow meeting rushing muddy water
+ *  - 31..72%: Saturated Santo Domingo red-ochre & dark volcanic clay with wet strata
+ *  - 72..100%: Deep undercut damp cavern shadow meeting flowing water stream
  */
 function createStratifiedWallTexture(maxAniso: number): THREE.CanvasTexture {
   const w = 512;
@@ -57,17 +56,17 @@ function createStratifiedWallTexture(maxAniso: number): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, '#0d1014'); // Sharp cut wet black asphalt surface
-  grad.addColorStop(0.075, '#1d222a'); // Asphalt slab thickness
-  grad.addColorStop(0.095, '#b6ada0'); // Crisp crushed-gravel base course
-  grad.addColorStop(0.175, '#867a6b'); // Lower sub-base gravel
-  grad.addColorStop(0.20, '#261f1a'); // Dark volcanic topsoil/humus stratum
-  grad.addColorStop(0.295, '#35271f'); // Dark organic clay transition
-  grad.addColorStop(0.34, '#a65428'); // Saturated Santo Domingo ochre-terracotta clay
-  grad.addColorStop(0.52, '#7d4020'); // Eroded damp mid volcanic clay
-  grad.addColorStop(0.68, '#542c17'); // Wet dark lower clay bank
-  grad.addColorStop(0.84, '#24130b'); // Deep undercut cavern shadow
-  grad.addColorStop(1.0, '#0b0705'); // Subterranean water-line abyss
+  grad.addColorStop(0.0, '#0d1014');
+  grad.addColorStop(0.075, '#1d222a');
+  grad.addColorStop(0.095, '#b6ada0');
+  grad.addColorStop(0.175, '#867a6b');
+  grad.addColorStop(0.20, '#261f1a');
+  grad.addColorStop(0.295, '#35271f');
+  grad.addColorStop(0.34, '#9b522a');
+  grad.addColorStop(0.52, '#6f3b1f');
+  grad.addColorStop(0.68, '#4a2917');
+  grad.addColorStop(0.84, '#22140d');
+  grad.addColorStop(1.0, '#0c0806');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
@@ -76,11 +75,11 @@ function createStratifiedWallTexture(maxAniso: number): THREE.CanvasTexture {
     const y = h * (0.19 + (b / 20) * 0.72);
     ctx.strokeStyle =
       b % 4 === 0
-        ? 'rgba(14, 9, 6, 0.42)'
+        ? 'rgba(14, 9, 6, 0.44)'
         : b % 4 === 1
-          ? 'rgba(182, 102, 52, 0.28)'
+          ? 'rgba(170, 98, 52, 0.28)'
           : b % 4 === 2
-            ? 'rgba(136, 98, 68, 0.24)'
+            ? 'rgba(128, 96, 70, 0.24)'
             : 'rgba(28, 18, 12, 0.36)';
     ctx.lineWidth = 2 + hashSeed(b * 6.3) * 4.5;
     ctx.beginPath();
@@ -95,7 +94,7 @@ function createStratifiedWallTexture(maxAniso: number): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Crushed-stone aggregate pebbles inside the sub-base band (9%..18% height)
+  // Crushed-stone aggregate pebbles inside the sub-base band
   for (let i = 0; i < 680; i++) {
     const px = hashSeed(i * 4.7) * w;
     const py = h * (0.09 + hashSeed(i * 8.1) * 0.095);
@@ -109,7 +108,7 @@ function createStratifiedWallTexture(maxAniso: number): THREE.CanvasTexture {
     ctx.fillRect(px, py, sz, sz * 0.78);
   }
 
-  // Coarse wet black asphalt fracture grit in top 8.5% cut cross-section
+  // Coarse wet black asphalt fracture grit in top 8.5%
   for (let i = 0; i < 340; i++) {
     const px = hashSeed(i * 9.3 + 4) * w;
     const py = hashSeed(i * 3.1 + 7) * (h * 0.082);
@@ -117,7 +116,7 @@ function createStratifiedWallTexture(maxAniso: number): THREE.CanvasTexture {
     ctx.fillRect(px, py, 2.2, 1.8);
   }
 
-  // Embedded clay clods & angular stones protruding from eroded mid-walls
+  // Embedded clay clods & volcanic cobbles protruding from eroded mid-walls
   for (let i = 0; i < 420; i++) {
     const px = hashSeed(i * 15.1 + 2) * w;
     const py = h * (0.28 + hashSeed(i * 6.7 + 9) * 0.56);
@@ -126,12 +125,12 @@ function createStratifiedWallTexture(maxAniso: number): THREE.CanvasTexture {
       i % 3 === 0
         ? 'rgba(18, 10, 6, 0.44)'
         : i % 3 === 1
-          ? 'rgba(164, 92, 48, 0.35)'
-          : 'rgba(118, 104, 88, 0.32)';
+          ? 'rgba(152, 88, 48, 0.35)'
+          : 'rgba(118, 106, 92, 0.34)';
     ctx.fillRect(px, py, sz, sz * 0.65);
   }
 
-  // Vertical stormwater erosion rills, dark damp seepage trails & glistening wet streaks
+  // Vertical stormwater erosion rills & wet seepage trails
   for (let r = 0; r < 74; r++) {
     let rx = (r / 74) * w + (hashSeed(r * 5.7) - 0.5) * 6;
     ctx.beginPath();
@@ -142,9 +141,9 @@ function createStratifiedWallTexture(maxAniso: number): THREE.CanvasTexture {
     }
     ctx.strokeStyle =
       r % 5 === 0
-        ? 'rgba(186, 198, 206, 0.24)' // Wet glistening water trickle highlight
+        ? 'rgba(186, 198, 206, 0.22)'
         : r % 2 === 0
-          ? 'rgba(10, 6, 4, 0.52)' // Deep eroded vertical water gully
+          ? 'rgba(10, 6, 4, 0.52)'
           : 'rgba(42, 22, 12, 0.36)';
     ctx.lineWidth = r % 5 === 0 ? 1.1 : 1.4 + hashSeed(r * 2.9) * 2.1;
     ctx.stroke();
@@ -161,8 +160,6 @@ function createStratifiedWallTexture(maxAniso: number): THREE.CanvasTexture {
 
 /**
  * Procedural 512x512 annular wet rain-soaked cracked-asphalt collar texture.
- * Matches real rain-slicked road collapses: crisp black jagged rim, branching tensile cracks,
- * wet sky-sheen asphalt puddles, and scattered crushed aggregate/mud crumbs.
  */
 function createCrackedApronRingTexture(maxAniso: number): THREE.CanvasTexture {
   const size = 512;
@@ -175,19 +172,17 @@ function createCrackedApronRingTexture(maxAniso: number): THREE.CanvasTexture {
 
   ctx.clearRect(0, 0, size, size);
 
-  // Wet darkened rain-slicked asphalt ring framing the collapse rim
   const ringGrad = ctx.createRadialGradient(cx, cy, size * 0.225, cx, cy, size * 0.495);
-  ringGrad.addColorStop(0.0, 'rgba(12, 14, 17, 0.98)'); // Razor-sharp wet black broken lip
-  ringGrad.addColorStop(0.1, 'rgba(34, 38, 44, 0.94)'); // Wet dark fractured asphalt edge
-  ringGrad.addColorStop(0.32, 'rgba(64, 68, 74, 0.74)'); // Rain-sheen grey pavement
-  ringGrad.addColorStop(0.68, 'rgba(78, 82, 86, 0.36)'); // Damp surrounding lane
+  ringGrad.addColorStop(0.0, 'rgba(12, 14, 17, 0.98)');
+  ringGrad.addColorStop(0.1, 'rgba(34, 38, 44, 0.94)');
+  ringGrad.addColorStop(0.32, 'rgba(64, 68, 74, 0.74)');
+  ringGrad.addColorStop(0.68, 'rgba(78, 82, 86, 0.36)');
   ringGrad.addColorStop(1.0, 'rgba(72, 74, 78, 0.0)');
   ctx.fillStyle = ringGrad;
   ctx.beginPath();
   ctx.arc(cx, cy, size * 0.495, 0, Math.PI * 2);
   ctx.fill();
 
-  // Concentric stepped subsidence stress cracks (asphalt pulling inward before falling)
   for (let ring = 0; ring < 3; ring++) {
     const baseR = size * (0.265 + ring * 0.048);
     ctx.beginPath();
@@ -204,7 +199,6 @@ function createCrackedApronRingTexture(maxAniso: number): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Deep radial & branching spiderweb fractures tearing outward from the open hole
   for (let c = 0; c < 30; c++) {
     const baseAng = (c / 30) * Math.PI * 2 + hashSeed(c * 4.1) * 0.18;
     let r = size * 0.228;
@@ -219,7 +213,6 @@ function createCrackedApronRingTexture(maxAniso: number): THREE.CanvasTexture {
       const ny = cy + Math.sin(ang) * r;
       ctx.lineTo(nx, ny);
       if (s === 2 && c % 2 === 0) {
-        // Secondary fork crack
         const bAng = ang + (c % 4 === 0 ? 0.42 : -0.42);
         ctx.moveTo(nx, ny);
         ctx.lineTo(nx + Math.cos(bAng) * 20, ny + Math.sin(bAng) * 20);
@@ -231,7 +224,6 @@ function createCrackedApronRingTexture(maxAniso: number): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Scattered wet aggregate pebbles, broken bitumen crumbs & reddish clay splashes on the wet lane
   for (let i = 0; i < 640; i++) {
     const a = hashSeed(i * 3.7) * Math.PI * 2;
     const r = size * (0.235 + hashSeed(i * 8.3) * 0.225);
@@ -240,7 +232,7 @@ function createCrackedApronRingTexture(maxAniso: number): THREE.CanvasTexture {
     const sz = 1.3 + hashSeed(i * 11.1) * 3.1;
     ctx.fillStyle =
       i % 5 === 0
-        ? 'rgba(138, 76, 40, 0.46)' // Splashed Santo Domingo mud crumbs
+        ? 'rgba(138, 76, 40, 0.46)'
         : i % 2 === 0
           ? 'rgba(176, 172, 164, 0.52)'
           : 'rgba(20, 22, 26, 0.72)';
@@ -250,156 +242,6 @@ function createCrackedApronRingTexture(maxAniso: number): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(8, maxAniso);
-  tex.needsUpdate = true;
-  return releaseCanvasAfterGpuUpload(tex);
-}
-
-/**
- * Procedural 256x256 seamless churning muddy subterranean stormwater texture
- * (matching the brown-grey sediment-laden torrent rushing through collapsed sinkholes).
- */
-function createTurbulentMuddyWaterTexture(maxAniso: number): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#4c4337';
-  ctx.fillRect(0, 0, size, size);
-
-  // Swirling muddy sediment currents (tileable)
-  for (let i = 0; i < 95; i++) {
-    const x = hashSeed(i * 7.3) * size;
-    const y = hashSeed(i * 11.9) * size;
-    const rx = 18 + hashSeed(i * 4.1) * 44;
-    const ry = 6 + hashSeed(i * 6.7) * 16;
-    const tone = i % 4;
-    const col =
-      tone === 0
-        ? 'rgba(116, 102, 84, 0.36)'
-        : tone === 1
-          ? 'rgba(54, 46, 36, 0.44)'
-          : tone === 2
-            ? 'rgba(148, 134, 114, 0.28)'
-            : 'rgba(218, 210, 195, 0.22)';
-    for (const ox of [-size, 0, size]) {
-      for (const oy of [-size, 0, size]) {
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.ellipse(x + ox, y + oy, rx, ry, 0.22 + (i % 3) * 0.14, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-
-  // Directional frothy current streaks
-  for (let s = 0; s < 140; s++) {
-    const sx = hashSeed(s * 13.7) * size;
-    const sy = hashSeed(s * 5.9) * size;
-    const len = 14 + hashSeed(s * 9.1) * 34;
-    ctx.strokeStyle =
-      s % 3 === 0 ? 'rgba(232, 224, 210, 0.42)' : 'rgba(92, 80, 64, 0.45)';
-    ctx.lineWidth = s % 3 === 0 ? 1.8 : 2.6;
-    for (const ox of [-size, 0, size]) {
-      ctx.beginPath();
-      ctx.moveTo(sx + ox, sy);
-      ctx.quadraticCurveTo(
-        sx + ox + len * 0.5,
-        sy + Math.sin(s) * 4.5,
-        sx + ox + len,
-        sy + Math.cos(s) * 2.5,
-      );
-      ctx.stroke();
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1.6, 1.6);
-  tex.anisotropy = Math.min(8, maxAniso);
-  tex.needsUpdate = true;
-  return releaseCanvasAfterGpuUpload(tex);
-}
-
-/**
- * Procedural 256x256 semi-transparent white-water rapids & turbulent foam overlay.
- */
-function createWaterFoamTexture(maxAniso: number): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, size, size);
-
-  for (let i = 0; i < 160; i++) {
-    const x = hashSeed(i * 19.1) * size;
-    const y = hashSeed(i * 8.3) * size;
-    const r = 3 + hashSeed(i * 14.7) * 16;
-    for (const ox of [-size, 0, size]) {
-      for (const oy of [-size, 0, size]) {
-        const g = ctx.createRadialGradient(x + ox, y + oy, 0.5, x + ox, y + oy, r);
-        g.addColorStop(0, 'rgba(244, 240, 232, 0.68)');
-        g.addColorStop(0.55, 'rgba(216, 206, 188, 0.34)');
-        g.addColorStop(1, 'rgba(216, 206, 188, 0.0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1.8, 1.8);
-  tex.anisotropy = Math.min(8, maxAniso);
-  tex.needsUpdate = true;
-  return releaseCanvasAfterGpuUpload(tex);
-}
-
-/**
- * Procedural 128x128 glistening vertical stormwater drip curtain pouring from under
- * the broken overhanging asphalt lip into the pit water.
- */
-function createWaterDripTexture(maxAniso: number): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, size, size);
-
-  for (let i = 0; i < 42; i++) {
-    const x = hashSeed(i * 11.7) * size;
-    const y = hashSeed(i * 6.3) * size;
-    const len = 14 + hashSeed(i * 4.9) * 32;
-    const grad = ctx.createLinearGradient(x, y, x, y + len);
-    grad.addColorStop(0, 'rgba(226, 236, 242, 0.0)');
-    grad.addColorStop(0.35, 'rgba(226, 236, 242, 0.58)');
-    grad.addColorStop(0.8, 'rgba(202, 214, 222, 0.38)');
-    grad.addColorStop(1, 'rgba(226, 236, 242, 0.0)');
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = 1.1 + hashSeed(i * 3.1) * 1.1;
-    for (const oy of [-size, 0, size]) {
-      ctx.beginPath();
-      ctx.moveTo(x, y + oy);
-      ctx.lineTo(x, y + oy + len);
-      ctx.stroke();
-    }
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3.5, 1.6);
-  tex.anisotropy = Math.min(4, maxAniso);
   tex.needsUpdate = true;
   return releaseCanvasAfterGpuUpload(tex);
 }
@@ -485,6 +327,7 @@ function buildPortalOpeningDiskGeometry(
   baseRadius: number,
   seed: number,
   segs = 56,
+  xStretch = 1.0,
 ): THREE.BufferGeometry {
   const positions: number[] = [0, 0.014, 0];
   const indices: number[] = [];
@@ -492,7 +335,7 @@ function buildPortalOpeningDiskGeometry(
   for (let i = 0; i <= segs; i++) {
     const a = (i / segs) * Math.PI * 2;
     const r = evalJaggedHoleRadius(a, baseRadius, seed);
-    positions.push(Math.cos(a) * r, 0.014, Math.sin(a) * r);
+    positions.push(Math.cos(a) * r * xStretch, 0.014, Math.sin(a) * r);
   }
 
   for (let i = 1; i <= segs; i++) {
@@ -507,24 +350,38 @@ function buildPortalOpeningDiskGeometry(
 }
 
 /**
- * Pass 3 geometry: Deep vertical cutaway shaft with pronounced overhanging black asphalt roof,
- * eroded crushed-stone sub-base, dark humus band, and deeply undercut wet red-clay cavern walls.
+ * Pass 3 geometry: Deep vertical/sloped cutaway shaft with overhanging cut asphalt lip,
+ * crushed-stone sub-base, dark volcanic humus, and steep eroded clay/boulder walls.
+ * For giant Sueño de Bolívar chasm (`slopedChasm = true`), adds a wider realistic sloped
+ * embankment profile matching real Santo Domingo highway sinkholes!
  */
 function buildHollowPitShaftGeometry(
   baseRadius: number,
   pitDepth: number,
   seed: number,
   segs = 56,
+  xStretch = 1.0,
+  slopedChasm = false,
 ): THREE.BufferGeometry {
-  const profile: Array<{ rScale: number; y: number; v: number; ao: number }> = [
-    { rScale: 1.0, y: 0.014, v: 0.0, ao: 1.0 }, // Razor-sharp broken asphalt upper lip
-    { rScale: 0.988, y: -0.048, v: 0.085, ao: 0.96 }, // Cut black asphalt slab thickness
-    { rScale: 1.08, y: -0.125, v: 0.185, ao: 0.92 }, // Eroded crushed-gravel sub-base overhang
-    { rScale: 1.19, y: -pitDepth * 0.29, v: 0.31, ao: 0.80 }, // Dark volcanic humus undercut
-    { rScale: 1.24, y: -pitDepth * 0.56, v: 0.58, ao: 0.66 }, // Deeply hollowed red-ochre clay cavern!
-    { rScale: 1.14, y: -pitDepth * 0.80, v: 0.82, ao: 0.44 }, // Saturated dark lower clay bank
-    { rScale: 0.98, y: -pitDepth, v: 1.0, ao: 0.22 }, // Steep lower wall meeting churning pit water
-  ];
+  const profile: Array<{ rScale: number; y: number; v: number; ao: number }> = slopedChasm
+    ? [
+        { rScale: 1.0, y: 0.014, v: 0.0, ao: 1.0 },
+        { rScale: 0.99, y: -0.042, v: 0.08, ao: 0.96 },
+        { rScale: 1.04, y: -0.11, v: 0.18, ao: 0.92 },
+        { rScale: 1.06, y: -pitDepth * 0.28, v: 0.34, ao: 0.84 },
+        { rScale: 0.96, y: -pitDepth * 0.54, v: 0.58, ao: 0.72 },
+        { rScale: 0.82, y: -pitDepth * 0.78, v: 0.82, ao: 0.54 },
+        { rScale: 0.68, y: -pitDepth, v: 1.0, ao: 0.34 },
+      ]
+    : [
+        { rScale: 1.0, y: 0.014, v: 0.0, ao: 1.0 },
+        { rScale: 0.988, y: -0.048, v: 0.085, ao: 0.96 },
+        { rScale: 1.08, y: -0.125, v: 0.185, ao: 0.92 },
+        { rScale: 1.19, y: -pitDepth * 0.29, v: 0.31, ao: 0.80 },
+        { rScale: 1.24, y: -pitDepth * 0.56, v: 0.58, ao: 0.66 },
+        { rScale: 1.14, y: -pitDepth * 0.80, v: 0.82, ao: 0.44 },
+        { rScale: 0.98, y: -pitDepth, v: 1.0, ao: 0.22 },
+      ];
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -537,8 +394,7 @@ function buildHollowPitShaftGeometry(
     for (let si = 0; si <= segs; si++) {
       const a = (si / segs) * Math.PI * 2;
       const holeR = evalJaggedHoleRadius(a, baseRadius, seed);
-      // Natural directional sunlit vs deeply shadowed inner cavern wall contrast
-      const sunSide = 0.72 + 0.34 * Math.cos(a - 0.92);
+      const sunSide = 0.74 + 0.32 * Math.cos(a - 0.92);
       const wallRough =
         ri >= 2 && ri <= 5
           ? 1 +
@@ -546,8 +402,8 @@ function buildHollowPitShaftGeometry(
             Math.cos(a * 13 - ri * 1.4) * 0.028
           : 1;
       const r = holeR * p.rScale * wallRough;
-      positions.push(Math.cos(a) * r, p.y, Math.sin(a) * r);
-      uvs.push((si / segs) * 2.2, p.v);
+      positions.push(Math.cos(a) * r * xStretch, p.y, Math.sin(a) * r);
+      uvs.push((si / segs) * 2.4, p.v);
       const shade = Math.min(1, p.ao * sunSide);
       colors.push(shade, shade, shade);
     }
@@ -573,55 +429,14 @@ function buildHollowPitShaftGeometry(
 }
 
 /**
- * Pass 3 water-seepage curtain hanging right beneath the broken overhanging asphalt lip.
- */
-function buildDripCurtainGeometry(
-  baseRadius: number,
-  waterY: number,
-  seed: number,
-  segs = 40,
-): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  const stride = segs + 1;
-
-  for (let ri = 0; ri < 2; ri++) {
-    const y = ri === 0 ? -0.045 : waterY + 0.02;
-    const rMul = ri === 0 ? 0.98 : 0.94;
-    for (let si = 0; si <= segs; si++) {
-      const a = (si / segs) * Math.PI * 2;
-      const r = evalJaggedHoleRadius(a, baseRadius * rMul, seed);
-      positions.push(Math.cos(a) * r, y, Math.sin(a) * r);
-      uvs.push((si / segs) * 2.0, ri);
-    }
-  }
-
-  for (let si = 0; si < segs; si++) {
-    const a = si;
-    const b = si + 1;
-    const c = stride + si;
-    const d = stride + si + 1;
-    indices.push(a, b, c, b, d, c);
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * Pass 4 geometry: Annular wet cracked-asphalt collar with a completely open center hole
- * matching the exact jagged portal contour.
+ * Pass 4 geometry: Annular wet cracked-asphalt collar with a completely open center hole.
  */
 function buildCrackedApronRingGeometry(
   innerBaseRadius: number,
   outerBaseRadius: number,
   seed: number,
   segs = 56,
+  xStretch = 1.0,
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -636,7 +451,7 @@ function buildCrackedApronRingGeometry(
           ? evalJaggedHoleRadius(a, innerBaseRadius * 0.996, seed)
           : evalJaggedHoleRadius(a, outerBaseRadius, seed * 0.7 + 0.5);
       const y = ri === 0 ? 0.017 : 0.008;
-      positions.push(Math.cos(a) * r, y, Math.sin(a) * r);
+      positions.push(Math.cos(a) * r * xStretch, y, Math.sin(a) * r);
 
       const uvR = ri === 0 ? 0.235 : 0.495;
       uvs.push(0.5 + Math.cos(a) * uvR, 0.5 + Math.sin(a) * uvR);
@@ -660,11 +475,275 @@ function buildCrackedApronRingGeometry(
 }
 
 /**
+ * Builds a Río Pove-grade GLSL liquid water ShaderMaterial clipped inside the sinkhole stencil!
+ * Features:
+ *  - Multi-octave flowing river wave normals (zero blurry cloud blobs!)
+ *  - Schlick Fresnel glossy sky reflection + sharp sparkling sun specular highlights
+ *  - Authentic Santo Domingo turbulent storm-water color (dark reflective olive-brown/teal core)
+ *  - Expanding concentric liquid splash ripples & crisp aerated foam right where the broken
+ *    drainage pipes discharge into the water!
+ */
+function createRealisticPitWaterMaterial(
+  stencilRef: number,
+  flowAngle: number,
+  splashA: THREE.Vector2,
+  splashB: THREE.Vector2,
+  isSueno: boolean,
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uFlowDir: { value: new THREE.Vector2(Math.cos(flowAngle), Math.sin(flowAngle)) },
+      uSplashA: { value: splashA },
+      uSplashB: { value: splashB },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.78, 0.42).normalize() },
+      uSkyColor: { value: new THREE.Color(isSueno ? 0x9ec0d8 : 0x8fb5cf) },
+      uTurbidity: { value: isSueno ? 0.62 : 0.52 },
+    },
+    vertexShader: `
+      uniform float uTime;
+      uniform vec2 uFlowDir;
+      varying vec2 vLocalXZ;
+      varying vec3 vWorldPos;
+      varying float vWaveH;
+
+      void main() {
+        vec3 pos = position;
+        float along = dot(pos.xz, uFlowDir);
+        float across = dot(pos.xz, vec2(-uFlowDir.y, uFlowDir.x));
+        float w1 = sin(along * 18.0 - uTime * 5.2 + across * 5.0) * 0.008;
+        float w2 = cos(along * 31.0 - uTime * 7.8 - across * 11.0) * 0.0045;
+        float w3 = sin((along - across) * 24.0 - uTime * 6.4) * 0.0035;
+        float waveH = w1 + w2 + w3;
+        pos.y += waveH;
+        vWaveH = waveH;
+        vLocalXZ = pos.xz;
+        vec4 wp = modelMatrix * vec4(pos, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec2 uFlowDir;
+      uniform vec2 uSplashA;
+      uniform vec2 uSplashB;
+      uniform vec3 uSunDir;
+      uniform vec3 uSkyColor;
+      uniform float uTurbidity;
+
+      varying vec2 vLocalXZ;
+      varying vec3 vWorldPos;
+      varying float vWaveH;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(127.1, 311.7));
+        p += dot(p, p + 34.53);
+        return fract(p.x * p.y);
+      }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      float fbmRipples(vec2 p) {
+        float v = 0.0;
+        float a = 0.55;
+        mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+        for (int i = 0; i < 4; i++) {
+          v += a * vnoise(p);
+          p = rot * p * 2.08 + vec2(3.1, 1.7);
+          a *= 0.48;
+        }
+        return v;
+      }
+
+      void main() {
+        vec2 crossDir = vec2(-uFlowDir.y, uFlowDir.x);
+        vec2 flowCoord = vec2(dot(vLocalXZ, uFlowDir), dot(vLocalXZ, crossDir));
+
+        // Dual-phase advected flowing water ripples (exact Río Pove technique — zero static repetition)
+        float tFlow = uTime * 0.95;
+        float p0 = fract(tFlow * 0.35);
+        float p1 = fract(tFlow * 0.35 + 0.5);
+        float pm = abs(2.0 * p0 - 1.0);
+
+        vec2 uv0 = flowCoord * vec2(7.5, 13.0) - vec2(p0 * 3.8, 0.0);
+        vec2 uv1 = flowCoord * vec2(7.5, 13.0) - vec2(p1 * 3.8, 0.0) + vec2(2.3, 4.1);
+        float hC = mix(fbmRipples(uv0), fbmRipples(uv1), pm);
+        float hX = mix(fbmRipples(uv0 + vec2(0.14, 0.0)), fbmRipples(uv1 + vec2(0.14, 0.0)), pm);
+        float hZ = mix(fbmRipples(uv0 + vec2(0.0, 0.14)), fbmRipples(uv1 + vec2(0.0, 0.14)), pm);
+
+        // High-frequency shimmering capillary ripples
+        float cap = fbmRipples(flowCoord * vec2(18.0, 26.0) - vec2(uTime * 2.6, sin(uTime) * 0.4));
+
+        // Concentric expanding liquid rings radiating from BOTH pouring pipe impact points
+        float dA = length(vLocalXZ - uSplashA);
+        float dB = length(vLocalXZ - uSplashB);
+        float ringA = sin(dA * 56.0 - uTime * 11.5) * exp(-dA * 7.5);
+        float ringB = sin(dB * 56.0 - uTime * 11.5 + 1.4) * exp(-dB * 7.5);
+        float splashRipple = (ringA + ringB) * 0.35;
+
+        // Perturbed glossy liquid surface normal
+        vec3 N = normalize(vec3(
+          (hC - hX) * 2.6 + splashRipple * 0.85,
+          1.0,
+          (hC - hZ) * 2.6 + (cap - 0.5) * 0.55
+        ));
+
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndotv = clamp(dot(V, N), 0.0, 1.0);
+        // True Schlick Fresnel (glassy sky reflection at grazing angles, deep liquid core looking straight down)
+        float fresnel = clamp(0.03 + 0.94 * pow(1.0 - ndotv, 4.2), 0.0, 0.88);
+
+        // Deep realistic Río Pove storm-water body (reflective dark olive-teal & suspended volcanic earth)
+        float edgeShade = smoothstep(0.55, 0.16, length(vLocalXZ));
+        vec3 deepTrough = mix(vec3(0.045, 0.075, 0.072), vec3(0.11, 0.085, 0.055), uTurbidity);
+        vec3 midCurrent = mix(vec3(0.09, 0.145, 0.135), vec3(0.22, 0.175, 0.115), uTurbidity);
+        vec3 liquidBody = mix(deepTrough, midCurrent, clamp(hC * 0.85 + edgeShade * 0.35, 0.0, 1.0));
+
+        // Crisp sky reflection (gives unmistakable wet liquid realism like Río Pove)
+        vec3 skyRefl = mix(uSkyColor * 0.72, uSkyColor * 1.12, clamp(N.x * 0.5 + 0.5, 0.0, 1.0));
+        vec3 col = mix(liquidBody, skyRefl, fresnel * 0.78);
+
+        // Crisp sun specular sparkle on wave crests & capillary facets
+        vec3 H = normalize(uSunDir + V);
+        float specTight = pow(max(dot(N, H), 0.0), 110.0) * 1.35;
+        float specBroad = pow(max(dot(N, H), 0.0), 22.0) * 0.24;
+        col += vec3(1.0, 0.98, 0.92) * (specTight + specBroad);
+
+        // Crisp aerated white-water streaks ONLY at fast current ridges & pipe waterfall impact spots
+        float pipeSplashFoam =
+          smoothstep(0.11, 0.015, dA) * (0.65 + 0.35 * cap) +
+          smoothstep(0.11, 0.015, dB) * (0.65 + 0.35 * cap) +
+          max(0.0, ringA) * smoothstep(0.22, 0.04, dA) * 0.52 +
+          max(0.0, ringB) * smoothstep(0.22, 0.04, dB) * 0.52;
+
+        float currentStreak = smoothstep(0.71, 0.88, hC * 0.65 + cap * 0.55) * 0.32;
+        float totalFoam = clamp(pipeSplashFoam + currentStreak, 0.0, 0.92);
+        col = mix(col, vec3(0.90, 0.92, 0.91), totalFoam);
+
+        // Subtle pit-wall ambient occlusion darkening around outer water perimeter
+        float pitAO = mix(0.62, 1.0, smoothstep(0.56, 0.28, length(vLocalXZ)));
+        col *= pitAO;
+
+        gl_FragColor = vec4(col, 0.97);
+      }
+    `,
+    transparent: true,
+    depthTest: true,
+    depthWrite: true,
+    stencilWrite: true,
+    stencilWriteMask: 0x00,
+    stencilRef,
+    stencilFunc: THREE.EqualStencilFunc,
+    stencilFail: THREE.KeepStencilOp,
+    stencilZFail: THREE.KeepStencilOp,
+    stencilZPass: THREE.KeepStencilOp,
+  });
+}
+
+/**
+ * Animated GLSL shader for parabolic pouring water jets gushing out of ruptured concrete pipes!
+ */
+function createPipeWaterJetMaterial(stencilRef: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vNormal = normalize(normalMatrix * normal);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vWorldPos;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+
+      void main() {
+        // Fast downward rushing water streaks along tube U axis (0 = pipe mouth, 1 = water impact)
+        float flow = vUv.x * 6.5 - uTime * 7.8;
+        float streak1 = sin(flow * 6.2831 + vUv.y * 18.8) * 0.5 + 0.5;
+        float streak2 = sin(flow * 11.5 - vUv.y * 25.1 + 1.3) * 0.5 + 0.5;
+        float foam = smoothstep(0.35, 0.92, streak1 * 0.6 + streak2 * 0.4 + vUv.x * 0.35);
+
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float rim = pow(1.0 - abs(dot(normalize(vNormal), V)), 2.0);
+
+        vec3 waterCol = vec3(0.46, 0.52, 0.50); // Translucent stormwater stream
+        vec3 foamCol = vec3(0.92, 0.95, 0.96);  // Sparkling aerated white water
+        vec3 col = mix(waterCol, foamCol, clamp(foam * 0.72 + rim * 0.45, 0.0, 1.0));
+
+        // Slight spray fade right at the bottom splash entry
+        float alpha = (0.78 + 0.18 * foam) * smoothstep(1.0, 0.92, vUv.x * 0.96);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    stencilWrite: true,
+    stencilWriteMask: 0x00,
+    stencilRef,
+    stencilFunc: THREE.EqualStencilFunc,
+    stencilFail: THREE.KeepStencilOp,
+    stencilZFail: THREE.KeepStencilOp,
+    stencilZPass: THREE.KeepStencilOp,
+  });
+}
+
+/**
+ * Builds a realistic parabolic pouring water stream geometry from a ruptured pipe mouth
+ * down to the flowing water surface below.
+ */
+function buildParabolicWaterJetGeometry(
+  mouthPos: THREE.Vector3,
+  outDirXZ: THREE.Vector2,
+  waterY: number,
+  throwDist: number,
+  radiusTop: number,
+): THREE.BufferGeometry {
+  const pts: THREE.Vector3[] = [];
+  const steps = 10;
+  const dropH = Math.max(0.08, mouthPos.y - waterY + 0.03);
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const x = mouthPos.x + outDirXZ.x * (throwDist * t);
+    const z = mouthPos.z + outDirXZ.y * (throwDist * t);
+    const y = mouthPos.y - dropH * (t * t * 0.88 + t * 0.12);
+    pts.push(new THREE.Vector3(x, y, z));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  return new THREE.TubeGeometry(curve, 14, radiusTop, 9, false);
+}
+
+/**
  * Builds millimeter-accurate, photorealistic hollow 3D sinkholes (socavones) using a 3-pass WebGL
- * Stencil Portal Cutout: stratified cut-asphalt/gravel/humus/red-clay undercut walls, rain-soaked
- * spiderweb cracked asphalt apron, tumbled dark collapsed asphalt slabs & red clay rubble mounds,
- * ruptured concrete storm-drain pipes, dangling rebar, dripping seepage curtain, and animated
- * rushing turbulent muddy stormwater + frothy white rapids.
+ * Stencil Portal Cutout: stratified cut-asphalt/gravel/humus/clay walls, Río Pove-grade animated
+ * GLSL liquid water with Fresnel reflections & specular sparkle, parabolic water streams pouring
+ * out of every ruptured concrete pipe, river boulders, collapsed asphalt slabs, and a massive
+ * highway chasm at Redondel Sueño de Bolívar matching real Santo Domingo footage.
  */
 export function buildRealisticSocavonesLayer(
   socavones: SocavonRecord[],
@@ -694,31 +773,43 @@ export function buildRealisticSocavonesLayer(
 
   const wallTex = trackTex(createStratifiedWallTexture(maxAniso));
   const apronTex = trackTex(createCrackedApronRingTexture(maxAniso));
-  const muddyWaterTex = trackTex(createTurbulentMuddyWaterTexture(maxAniso));
-  const waterFoamTex = trackTex(createWaterFoamTexture(maxAniso));
-  const dripTex = trackTex(createWaterDripTexture(maxAniso));
   const barricadeTex = trackTex(createHazardBarricadeTexture(maxAniso));
   const patchTex = trackTex(createRepairedPatchTexture(maxAniso));
 
   // Shared detail geometries
   const slabGeo = trackGeo(new THREE.BoxGeometry(0.15, 0.038, 0.115));
-  const collapsedPlateGeo = trackGeo(new THREE.BoxGeometry(0.22, 0.044, 0.16));
-  const clayMoundGeo = trackGeo(new THREE.DodecahedronGeometry(0.145, 1));
-  const pipeOuterGeo = trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 0.3, 14));
+  const collapsedPlateGeo = trackGeo(new THREE.BoxGeometry(0.2, 0.042, 0.15));
+  const boulderGeo = trackGeo(new THREE.DodecahedronGeometry(0.085, 1));
+  const pipeOuterGeo = trackGeo(new THREE.CylinderGeometry(0.064, 0.064, 0.28, 14));
   pipeOuterGeo.rotateZ(Math.PI / 2);
-  const pipeInnerBoreGeo = trackGeo(new THREE.CylinderGeometry(0.052, 0.052, 0.306, 12));
+  const pipeInnerBoreGeo = trackGeo(new THREE.CylinderGeometry(0.049, 0.049, 0.288, 12));
   pipeInnerBoreGeo.rotateZ(Math.PI / 2);
-  const pitFloorGeo = trackGeo(new THREE.CircleGeometry(0.52, 28));
+  const pitFloorGeo = trackGeo(new THREE.CircleGeometry(0.56, 28));
   pitFloorGeo.rotateX(-Math.PI / 2);
-  const pitWaterGeo = trackGeo(new THREE.CircleGeometry(0.5, 32));
+  // Subdivided water disk so vertex waves ripple smoothly like Río Pove!
+  const pitWaterGeo = trackGeo(new THREE.PlaneGeometry(1.16, 1.16, 24, 24));
   pitWaterGeo.rotateX(-Math.PI / 2);
-  const rebarGeo = trackGeo(new THREE.CylinderGeometry(0.0055, 0.0055, 0.17, 5));
+  const rebarGeo = trackGeo(new THREE.CylinderGeometry(0.0055, 0.0055, 0.16, 5));
   rebarGeo.rotateZ(Math.PI / 2);
+
+  // Yellow New Jersey concrete barrier geometry (exact match to Santo Domingo Flota Imbabura site!)
+  const jerseyShape = new THREE.Shape();
+  jerseyShape.moveTo(-0.075, 0);
+  jerseyShape.lineTo(0.075, 0);
+  jerseyShape.lineTo(0.055, 0.06);
+  jerseyShape.lineTo(0.03, 0.17);
+  jerseyShape.lineTo(-0.03, 0.17);
+  jerseyShape.lineTo(-0.055, 0.06);
+  jerseyShape.closePath();
+  const jerseyGeo = trackGeo(
+    new THREE.ExtrudeGeometry(jerseyShape, { depth: 0.34, bevelEnabled: false }),
+  );
+  jerseyGeo.center();
 
   // Municipal sawhorse hazard barricade geometries
   const barBoardGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.1, 0.025));
   const barLegGeo = trackGeo(new THREE.BoxGeometry(0.022, 0.26, 0.022));
-  const tapeGeo = trackGeo(new THREE.BoxGeometry(0.76, 0.022, 0.008));
+  const tapeGeo = trackGeo(new THREE.BoxGeometry(0.84, 0.022, 0.008));
 
   // Two-tone realistic traffic cone geometries
   const coneBaseGeo = trackGeo(new THREE.BoxGeometry(0.095, 0.016, 0.095));
@@ -728,13 +819,13 @@ export function buildRealisticSocavonesLayer(
   // Repaired patch geometry
   const patchGeo = trackGeo(new THREE.BoxGeometry(0.88, 0.022, 0.74));
 
-  // Shared non-stencil surface materials (Pass 4 + Repaired state)
+  // Shared non-stencil surface materials
   const apronMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: apronTex,
       transparent: true,
       alphaTest: 0.04,
-      roughness: 0.44, // Wet rain-soaked road sheen
+      roughness: 0.44,
       metalness: 0.08,
       side: THREE.DoubleSide,
       polygonOffset: true,
@@ -754,6 +845,13 @@ export function buildRealisticSocavonesLayer(
       map: barricadeTex,
       roughness: 0.55,
       metalness: 0.06,
+    }),
+  );
+  const jerseyYellowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xeab308,
+      roughness: 0.72,
+      metalness: 0.04,
     }),
   );
   const steelLegMat = trackMat(
@@ -839,11 +937,8 @@ export function buildRealisticSocavonesLayer(
     apronGroup: THREE.Group;
     barricadesGroup: THREE.Group;
     repairedGroup: THREE.Group;
-    waterMesh: THREE.Mesh;
-    foamMesh: THREE.Mesh;
-    baseWaterY: number;
-    phaseOffset: number;
-    isSueno: boolean;
+    waterShaderMat: THREE.ShaderMaterial;
+    jetShaderMat: THREE.ShaderMaterial;
   }
 
   const nodes: NodeEntry[] = [];
@@ -890,14 +985,15 @@ export function buildRealisticSocavonesLayer(
           ),
         );
 
-    // Redondel Sueño de Bolívar: dramatically wider & deeper water-churning crater
-    const scale = isSueno ? 2.28 : 1.02 + Math.min(0.58, soc.diameterM * 0.115);
-    const pitDepth = isSueno ? 1.48 : Math.max(0.84, Math.min(1.14, soc.depthM * 0.34));
-    const holeBaseRadius = 0.405;
+    // Redondel Sueño de Bolívar: MASSIVE elongated highway chasm (~3.6 x 2.9 world units wide, 2.56 deep!)
+    const scale = isSueno ? 3.55 : 1.05 + Math.min(0.58, soc.diameterM * 0.115);
+    const xStretch = isSueno ? 1.24 : 1.0;
+    const pitDepth = isSueno ? 0.72 : Math.max(0.84, Math.min(1.14, soc.depthM * 0.34));
+    const holeBaseRadius = 0.41;
     const shapeSeed = idx * 3.71 + 1.3;
     const stencilRef = (idx % 250) + 1;
-    // Water depth: higher & fiercely churning inside Sueño de Bolívar, visible rushing stream in every crater
-    const baseWaterY = isSueno ? -pitDepth * 0.56 : -pitDepth * 0.72;
+    // Water depth: visible glossy flowing river channel in bottom third of crater
+    const baseWaterY = isSueno ? -pitDepth * 0.62 : -pitDepth * 0.7;
 
     const holder = new THREE.Group();
     holder.position.set(p.x, surfY, p.z);
@@ -921,13 +1017,14 @@ export function buildRealisticSocavonesLayer(
     const barricadesGroup = new THREE.Group();
     activeGroup.add(holeCoreGroup, apronGroup, barricadesGroup);
 
-    const portalDiskGeo = trackGeo(buildPortalOpeningDiskGeometry(holeBaseRadius, shapeSeed));
-    const pitShaftGeo = trackGeo(buildHollowPitShaftGeometry(holeBaseRadius, pitDepth, shapeSeed));
-    const dripCurtainGeo = trackGeo(
-      buildDripCurtainGeometry(holeBaseRadius, baseWaterY, shapeSeed),
+    const portalDiskGeo = trackGeo(
+      buildPortalOpeningDiskGeometry(holeBaseRadius, shapeSeed, 56, xStretch),
+    );
+    const pitShaftGeo = trackGeo(
+      buildHollowPitShaftGeometry(holeBaseRadius, pitDepth, shapeSeed, 56, xStretch, isSueno),
     );
     const apronRingGeo = trackGeo(
-      buildCrackedApronRingGeometry(holeBaseRadius, holeBaseRadius * 1.98, shapeSeed),
+      buildCrackedApronRingGeometry(holeBaseRadius, holeBaseRadius * 1.88, shapeSeed, 56, xStretch),
     );
 
     // PASS 1 (renderOrder = 10): Stamp stencilRef ONLY inside the jagged hole silhouette
@@ -985,7 +1082,7 @@ export function buildRealisticSocavonesLayer(
     depthResetMesh.renderOrder = 11;
     holeCoreGroup.add(depthResetMesh);
 
-    // Helper for Pass 3 interior materials (read-only stencil test = stencilRef)
+    // Helper for Pass 3 interior materials
     const stencilInteriorProps = {
       depthTest: true,
       depthWrite: true,
@@ -1002,7 +1099,7 @@ export function buildRealisticSocavonesLayer(
       new THREE.MeshStandardMaterial({
         map: wallTex,
         vertexColors: true,
-        roughness: 0.78, // Wet damp clay sheen
+        roughness: 0.8,
         metalness: 0.04,
         side: THREE.DoubleSide,
         ...stencilInteriorProps,
@@ -1010,55 +1107,10 @@ export function buildRealisticSocavonesLayer(
     );
     const floorMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x160e09,
+        color: 0x16100c,
         roughness: 0.95,
         metalness: 0.02,
         ...stencilInteriorProps,
-      }),
-    );
-    const waterPitMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: muddyWaterTex,
-        color: isSueno ? 0xc8bba8 : 0xb2a592,
-        roughness: 0.14,
-        metalness: 0.24,
-        envMapIntensity: 0.95,
-        ...stencilInteriorProps,
-      }),
-    );
-    const waterFoamMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: waterFoamTex,
-        color: 0xf4efe4,
-        transparent: true,
-        opacity: isSueno ? 0.78 : 0.62,
-        roughness: 0.36,
-        metalness: 0.04,
-        depthWrite: false,
-        stencilWrite: true,
-        stencilWriteMask: 0x00,
-        stencilRef,
-        stencilFunc: THREE.EqualStencilFunc,
-        stencilFail: THREE.KeepStencilOp,
-        stencilZFail: THREE.KeepStencilOp,
-        stencilZPass: THREE.KeepStencilOp,
-      }),
-    );
-    const dripMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        map: dripTex,
-        color: 0xdce6ee,
-        transparent: true,
-        opacity: isSueno ? 0.42 : 0.28,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        stencilWrite: true,
-        stencilWriteMask: 0x00,
-        stencilRef,
-        stencilFunc: THREE.EqualStencilFunc,
-        stencilFail: THREE.KeepStencilOp,
-        stencilZFail: THREE.KeepStencilOp,
-        stencilZPass: THREE.KeepStencilOp,
       }),
     );
     const innerPipeMat = trackMat(
@@ -1077,17 +1129,17 @@ export function buildRealisticSocavonesLayer(
     );
     const innerSlabMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x1b1f25, // Wet pitch-black collapsed asphalt slabs inside crater
-        roughness: 0.58,
+        color: 0x1c2026,
+        roughness: 0.62,
         metalness: 0.06,
         ...stencilInteriorProps,
       }),
     );
-    const innerClayRubbleMat = trackMat(
+    const innerBoulderMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x8d4723, // Santo Domingo red-ochre collapsed clay rubble mounds
-        roughness: 0.9,
-        metalness: 0.02,
+        color: 0x4d4944, // Wet volcanic river stones & basalt cobbles (matching real photo!)
+        roughness: 0.72,
+        metalness: 0.05,
         ...stencilInteriorProps,
       }),
     );
@@ -1100,6 +1152,66 @@ export function buildRealisticSocavonesLayer(
       }),
     );
 
+    // Compute ruptured pipe placements first so water shader splash rings match exact pipe impact spots!
+    const pipeAngle = soc.id === 'socavon_29_de_mayo' ? 0.35 : isSueno ? 0.42 : hashSeed(idx * 5.1) * Math.PI * 2;
+    const pipeY = isSueno ? -pitDepth * 0.42 : -Math.min(0.32, pitDepth * 0.38);
+    const jetShaderMat = trackMat(createPipeWaterJetMaterial(stencilRef));
+
+    const splashPoints: THREE.Vector2[] = [];
+    const pipeAngles = isSueno
+      ? [pipeAngle, pipeAngle + Math.PI + 0.16, pipeAngle - 0.65]
+      : [pipeAngle, pipeAngle + Math.PI + 0.14];
+
+    pipeAngles.forEach((angP, pi) => {
+      const lipR = evalJaggedHoleRadius(angP, holeBaseRadius, shapeSeed);
+      const px = Math.cos(angP) * lipR * 0.84 * xStretch;
+      const pz = Math.sin(angP) * lipR * 0.84;
+      const py = pipeY + (pi === 1 ? -0.045 : pi === 2 ? -0.025 : 0);
+
+      const pipeGroup = new THREE.Group();
+      pipeGroup.position.set(px, py, pz);
+      pipeGroup.rotation.y = -angP;
+      pipeGroup.rotation.z = -0.15;
+      const pipeOuter = new THREE.Mesh(pipeOuterGeo, innerPipeMat);
+      pipeOuter.renderOrder = 12;
+      const pipeBore = new THREE.Mesh(pipeInnerBoreGeo, pipeBoreMat);
+      pipeBore.renderOrder = 12;
+      pipeGroup.add(pipeOuter, pipeBore);
+      holeCoreGroup.add(pipeGroup);
+
+      // Inward pouring vector from the open pipe mouth toward the pit water channel
+      const inDir = new THREE.Vector2(-Math.cos(angP), -Math.sin(angP)).normalize();
+      const mouthWorld = new THREE.Vector3(
+        px + inDir.x * 0.12,
+        py - 0.02,
+        pz + inDir.y * 0.12,
+      );
+      const throwDist = isSueno ? 0.21 : 0.17;
+      const impactX = mouthWorld.x + inDir.x * throwDist;
+      const impactZ = mouthWorld.z + inDir.y * throwDist;
+      splashPoints.push(new THREE.Vector2(impactX, impactZ));
+
+      // Parabolic 3D gushing water stream pouring directly out of the pipe bore into the pit water!
+      const jetGeo = trackGeo(
+        buildParabolicWaterJetGeometry(
+          mouthWorld,
+          inDir,
+          baseWaterY,
+          throwDist,
+          pi === 2 ? 0.024 : 0.032,
+        ),
+      );
+      const jetMesh = new THREE.Mesh(jetGeo, jetShaderMat);
+      jetMesh.renderOrder = 12;
+      holeCoreGroup.add(jetMesh);
+    });
+
+    const splashA = splashPoints[0] ?? new THREE.Vector2(0.1, 0.0);
+    const splashB = splashPoints[1] ?? new THREE.Vector2(-0.1, 0.0);
+    const waterShaderMat = trackMat(
+      createRealisticPitWaterMaterial(stencilRef, pipeAngle + Math.PI * 0.5, splashA, splashB, isSueno),
+    );
+
     // PASS 3 (renderOrder = 12): True Deep 3D Hollow Cavity Interior
     const shaftMesh = new THREE.Mesh(pitShaftGeo, wallMat);
     shaftMesh.renderOrder = 12;
@@ -1107,104 +1219,70 @@ export function buildRealisticSocavonesLayer(
 
     const floorMesh = new THREE.Mesh(pitFloorGeo, floorMat);
     floorMesh.position.y = -pitDepth + 0.01;
-    floorMesh.scale.setScalar(1.25);
+    floorMesh.scale.set(1.25 * xStretch, 1, 1.25);
     floorMesh.renderOrder = 12;
     holeCoreGroup.add(floorMesh);
 
-    // Turbulent rushing muddy stormwater surface
-    const pitWaterMesh = new THREE.Mesh(pitWaterGeo, waterPitMat);
+    // Realistic Río Pove-grade animated glossy liquid water surface (zero puffy clouds!)
+    const pitWaterMesh = new THREE.Mesh(pitWaterGeo, waterShaderMat);
     pitWaterMesh.position.y = baseWaterY;
-    pitWaterMesh.scale.setScalar(1.22);
+    pitWaterMesh.scale.set(xStretch, 1, 1);
     pitWaterMesh.renderOrder = 12;
     holeCoreGroup.add(pitWaterMesh);
 
-    // Secondary swirling white-water rapids & froth layer hovering 1.2 cm over muddy current
-    const pitFoamMesh = new THREE.Mesh(pitWaterGeo, waterFoamMat);
-    pitFoamMesh.position.y = baseWaterY + 0.014;
-    pitFoamMesh.scale.setScalar(1.18);
-    pitFoamMesh.rotation.y = 0.7;
-    pitFoamMesh.renderOrder = 12;
-    holeCoreGroup.add(pitFoamMesh);
-
-    // Glistening stormwater drips falling from underneath the jagged asphalt overhang
-    const dripMesh = new THREE.Mesh(dripCurtainGeo, dripMat);
-    dripMesh.renderOrder = 12;
-    holeCoreGroup.add(dripMesh);
-
-    // Dual ruptured concrete stormwater pipes jutting from opposite clay walls
-    const pipeAngle = soc.id === 'socavon_29_de_mayo' ? 0.35 : hashSeed(idx * 5.1) * Math.PI * 2;
-    const pipeY = -Math.min(0.36, pitDepth * 0.36);
-    for (const sideMul of [1, -1]) {
-      const angP = sideMul > 0 ? pipeAngle : pipeAngle + Math.PI + 0.14;
-      const pipeGroup = new THREE.Group();
-      pipeGroup.position.set(
-        Math.cos(angP) * 0.34,
-        pipeY + (sideMul > 0 ? 0 : -0.06),
-        Math.sin(angP) * 0.34,
+    // Wet dark volcanic river boulders & cobbles piled along inner channel banks (exact match to photo!)
+    const boulderCount = isSueno ? 18 : 8;
+    for (let b = 0; b < boulderCount; b++) {
+      const ba = (b / boulderCount) * Math.PI * 2 + hashSeed(idx * 5.7 + b * 3.1) * 0.4;
+      const br = (isSueno ? 0.18 : 0.16) + hashSeed(b * 9.3 + idx) * (isSueno ? 0.2 : 0.14);
+      const rock = new THREE.Mesh(boulderGeo, innerBoulderMat);
+      rock.position.set(
+        Math.cos(ba) * br * xStretch,
+        baseWaterY - 0.01 + hashSeed(b * 4.7) * 0.075,
+        Math.sin(ba) * br,
       );
-      pipeGroup.rotation.y = -angP;
-      pipeGroup.rotation.z = -0.18;
-      const pipeOuter = new THREE.Mesh(pipeOuterGeo, innerPipeMat);
-      pipeOuter.renderOrder = 12;
-      const pipeBore = new THREE.Mesh(pipeInnerBoreGeo, pipeBoreMat);
-      pipeBore.renderOrder = 12;
-      pipeGroup.add(pipeOuter, pipeBore);
-      holeCoreGroup.add(pipeGroup);
+      rock.scale.set(
+        0.55 + hashSeed(b * 2.3) * 0.85,
+        0.42 + hashSeed(b * 6.1) * 0.55,
+        0.55 + hashSeed(b * 8.9) * 0.8,
+      );
+      rock.rotation.set(hashSeed(b * 3.7) * 2, ba, hashSeed(b * 7.1) * 2);
+      rock.renderOrder = 12;
+      holeCoreGroup.add(rock);
     }
 
-    // Slumped red-ochre volcanic clay rubble mounds piled along one side of the pit floor (Photo 5!)
-    const moundCount = isSueno ? 5 : 4;
-    for (let m = 0; m < moundCount; m++) {
-      const ma = 0.35 + (m / moundCount) * Math.PI * 1.15 + hashSeed(idx * 3.1 + m * 5.7) * 0.3;
-      const mr = 0.16 + hashSeed(idx * 6.3 + m * 4.1) * 0.16;
-      const mound = new THREE.Mesh(clayMoundGeo, innerClayRubbleMat);
-      mound.position.set(
-        Math.cos(ma) * mr,
-        baseWaterY - 0.01 + hashSeed(m * 7.3) * 0.06,
-        Math.sin(ma) * mr,
-      );
-      mound.scale.set(
-        0.78 + hashSeed(m * 2.9) * 0.72,
-        0.38 + hashSeed(m * 8.1) * 0.32,
-        0.72 + hashSeed(m * 11.4) * 0.64,
-      );
-      mound.rotation.set(hashSeed(m * 4.2) * 0.4, ma, hashSeed(m * 9.5) * 0.4);
-      mound.renderOrder = 12;
-      holeCoreGroup.add(mound);
-    }
-
-    // Broken thick black asphalt slabs tumbled half-submerged into the muddy torrent (Photo 5!)
-    const fallenCount = isSueno ? 8 : 6;
+    // Broken thick black asphalt slabs tumbled half-submerged along the crater edge
+    const fallenCount = isSueno ? 7 : 5;
     for (let f = 0; f < fallenCount; f++) {
       const fa = (f / fallenCount) * Math.PI * 2 + hashSeed(idx * 9 + f * 3.3) * 0.55;
-      const fr = 0.06 + hashSeed(idx * 4 + f * 7.1) * 0.21;
+      const fr = 0.14 + hashSeed(idx * 4 + f * 7.1) * 0.18;
       const chunk = new THREE.Mesh(collapsedPlateGeo, innerSlabMat);
       chunk.position.set(
-        Math.cos(fa) * fr,
-        baseWaterY + 0.015 + hashSeed(f * 5.2) * 0.055,
+        Math.cos(fa) * fr * xStretch,
+        baseWaterY + 0.008 + hashSeed(f * 5.2) * 0.04,
         Math.sin(fa) * fr,
       );
       chunk.rotation.set(
-        (hashSeed(f * 11.3) - 0.5) * 0.62,
+        (hashSeed(f * 11.3) - 0.5) * 0.58,
         fa + 0.4,
-        (hashSeed(f * 15.7) - 0.5) * 0.62,
+        (hashSeed(f * 15.7) - 0.5) * 0.58,
       );
       chunk.scale.set(
-        0.62 + hashSeed(f * 2.7) * 0.78,
-        0.9 + hashSeed(f * 3.1) * 0.35,
-        0.58 + hashSeed(f * 6.9) * 0.76,
+        0.52 + hashSeed(f * 2.7) * 0.65,
+        0.85,
+        0.48 + hashSeed(f * 6.9) * 0.62,
       );
       chunk.renderOrder = 12;
       holeCoreGroup.add(chunk);
     }
 
-    // Dangling rusted steel rebar & utility conduits protruding from cut asphalt slab
-    for (let r = 0; r < 7; r++) {
-      const ra = (r / 7) * Math.PI * 2 + hashSeed(idx * 13 + r * 4.7) * 0.4;
+    // Dangling rusted steel rebar protruding from cut asphalt lip
+    for (let r = 0; r < 6; r++) {
+      const ra = (r / 6) * Math.PI * 2 + hashSeed(idx * 13 + r * 4.7) * 0.4;
       const lipR = evalJaggedHoleRadius(ra, holeBaseRadius, shapeSeed);
       const rebar = new THREE.Mesh(rebarGeo, innerRebarMat);
       rebar.position.set(
-        Math.cos(ra) * (lipR - 0.025),
+        Math.cos(ra) * (lipR - 0.025) * xStretch,
         -0.036 - hashSeed(r * 3.9) * 0.018,
         Math.sin(ra) * (lipR - 0.025),
       );
@@ -1214,13 +1292,12 @@ export function buildRealisticSocavonesLayer(
       holeCoreGroup.add(rebar);
     }
 
-    // PASS 4 (renderOrder = 13): Wet Cracked-Asphalt Collar, Jagged Overhanging Rim Teeth & Barricades
+    // PASS 4 (renderOrder = 13): Wet Cracked-Asphalt Collar, Overhanging Rim Chunks & Barricades
     const apronMesh = new THREE.Mesh(apronRingGeo, apronMat);
     apronMesh.receiveShadow = true;
     apronMesh.renderOrder = 13;
     apronGroup.add(apronMesh);
 
-    // Jagged overhanging & buckled wet black asphalt rim chunks hugging the open edge
     const rimChunkCount = 9;
     for (let s = 0; s < rimChunkCount; s++) {
       const ang = (s / rimChunkCount) * Math.PI * 2 + hashSeed(idx * 11 + s * 5.3) * 0.28;
@@ -1228,20 +1305,19 @@ export function buildRealisticSocavonesLayer(
       const dist = lipR + 0.042 + (s % 2) * 0.028;
       const slab = new THREE.Mesh(slabGeo, surfaceAsphaltMat);
       slab.position.set(
-        Math.cos(ang) * dist,
+        Math.cos(ang) * dist * xStretch,
         0.005 + hashSeed(s * 9.1) * 0.012,
         Math.sin(ang) * dist,
       );
-      // Tilt slightly downward toward the abyss to sell gravity collapse along the rim
       slab.rotation.set(
         Math.sin(ang) * (0.12 + hashSeed(s * 4.7) * 0.16),
         ang + 0.35,
         -Math.cos(ang) * (0.12 + hashSeed(s * 6.1) * 0.16),
       );
       slab.scale.set(
-        0.58 + hashSeed(s * 13.7) * 0.55,
+        0.52 + hashSeed(s * 13.7) * 0.48,
         0.82,
-        0.55 + hashSeed(s * 17.1) * 0.48,
+        0.48 + hashSeed(s * 17.1) * 0.44,
       );
       slab.castShadow = true;
       slab.receiveShadow = true;
@@ -1249,34 +1325,56 @@ export function buildRealisticSocavonesLayer(
       apronGroup.add(slab);
     }
 
-    // Municipal yellow-black sawhorse barricades placed on North/East flanks (never obstructing open hole)
-    const barA = buildSawhorseBarricade();
-    barA.position.set(0, 0.012, -0.76);
-    barA.rotation.y = Math.PI - 0.1;
-    barricadesGroup.add(barA);
+    if (isSueno) {
+      // Heavy yellow concrete New Jersey barriers & PELIGRO hazard tape framing the giant highway chasm
+      const njPositions: Array<[number, number, number]> = [
+        [-0.38, -0.64, 0.12],
+        [0.14, -0.66, -0.06],
+        [0.64, -0.42, -0.82],
+        [0.72, 0.16, 1.48],
+      ];
+      for (const [jx, jz, jrot] of njPositions) {
+        const nj = new THREE.Mesh(jerseyGeo, jerseyYellowMat);
+        nj.position.set(jx * xStretch, 0.088, jz);
+        nj.rotation.y = jrot;
+        nj.castShadow = true;
+        nj.receiveShadow = true;
+        nj.renderOrder = 13;
+        barricadesGroup.add(nj);
+      }
+      const tapeA = new THREE.Mesh(tapeGeo, barricadeMat);
+      tapeA.position.set(-0.12 * xStretch, 0.13, -0.65);
+      tapeA.renderOrder = 13;
+      barricadesGroup.add(tapeA);
+    } else {
+      const barA = buildSawhorseBarricade();
+      barA.position.set(0, 0.012, -0.76);
+      barA.rotation.y = Math.PI - 0.1;
+      barricadesGroup.add(barA);
 
-    const barB = buildSawhorseBarricade();
-    barB.position.set(0.72, 0.012, 0.04);
-    barB.rotation.y = Math.PI / 2 + 0.08;
-    barricadesGroup.add(barB);
+      const barB = buildSawhorseBarricade();
+      barB.position.set(0.72, 0.012, 0.04);
+      barB.rotation.y = Math.PI / 2 + 0.08;
+      barricadesGroup.add(barB);
 
-    const coneCoords: Array<[number, number]> = [
-      [0.68, 0.58],
-      [-0.68, 0.58],
-      [0.68, -0.58],
-      [-0.68, -0.58],
-    ];
-    for (const [cx, cz] of coneCoords) {
-      const cone = buildTrafficCone();
-      cone.position.set(cx, 0.012, cz);
-      barricadesGroup.add(cone);
+      const coneCoords: Array<[number, number]> = [
+        [0.68, 0.58],
+        [-0.68, 0.58],
+        [0.68, -0.58],
+        [-0.68, -0.58],
+      ];
+      for (const [cx, cz] of coneCoords) {
+        const cone = buildTrafficCone();
+        cone.position.set(cx, 0.012, cz);
+        barricadesGroup.add(cone);
+      }
+
+      const tapeNorth = new THREE.Mesh(tapeGeo, barricadeMat);
+      tapeNorth.position.set(0.68, 0.12, 0);
+      tapeNorth.rotation.y = Math.PI / 2;
+      tapeNorth.renderOrder = 13;
+      barricadesGroup.add(tapeNorth);
     }
-
-    const tapeNorth = new THREE.Mesh(tapeGeo, barricadeMat);
-    tapeNorth.position.set(0.68, 0.12, 0);
-    tapeNorth.rotation.y = Math.PI / 2;
-    tapeNorth.renderOrder = 13;
-    barricadesGroup.add(tapeNorth);
 
     // ---------------------------------------------------------
     // REPAIRED STRUCTURAL PATCH STATE
@@ -1300,11 +1398,8 @@ export function buildRealisticSocavonesLayer(
       apronGroup,
       barricadesGroup,
       repairedGroup,
-      waterMesh: pitWaterMesh,
-      foamMesh: pitFoamMesh,
-      baseWaterY,
-      phaseOffset: idx * 1.37,
-      isSueno,
+      waterShaderMat,
+      jetShaderMat,
     });
   });
 
@@ -1369,21 +1464,11 @@ export function buildRealisticSocavonesLayer(
 
   const update = (elapsedSec: number) => {
     if (!group.visible) return;
-    // Animate rushing muddy subterranean stormwater + boiling white-water foam + dripping overhang seepage (zero allocations)
-    muddyWaterTex.offset.set((elapsedSec * 0.46) % 1, (elapsedSec * 0.14) % 1);
-    waterFoamTex.offset.set((elapsedSec * 0.74) % 1, (-elapsedSec * 0.26) % 1);
-    dripTex.offset.y = (elapsedSec * 1.35) % 1;
-
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       if (!n.activeGroup.visible) continue;
-      const surgeAmp = n.isSueno ? 0.016 : 0.009;
-      const surge =
-        Math.sin(elapsedSec * 3.1 + n.phaseOffset) * surgeAmp +
-        Math.cos(elapsedSec * 5.7 + n.phaseOffset * 1.7) * (surgeAmp * 0.42);
-      n.waterMesh.position.y = n.baseWaterY + surge;
-      n.foamMesh.position.y = n.baseWaterY + 0.014 + surge * 1.15;
-      n.foamMesh.rotation.y = 0.7 + Math.sin(elapsedSec * 0.8 + n.phaseOffset) * 0.22;
+      n.waterShaderMat.uniforms.uTime.value = elapsedSec + i * 1.17;
+      n.jetShaderMat.uniforms.uTime.value = elapsedSec + i * 0.73;
     }
   };
 

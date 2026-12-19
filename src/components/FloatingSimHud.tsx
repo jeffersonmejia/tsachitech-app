@@ -75,8 +75,8 @@ const BUS_SCENARIO_OPTIONS: Array<{
   },
   {
     id: 'alerta_1km',
-    label: '2. A 1 km',
-    desc: 'Alerta temprana en el iPhone a 1 km para detener a Flota Imbabura con holgura.',
+    label: '2. Holgura',
+    desc: 'Socavón ya abierto: la alerta suena a 1 km y Flota Imbabura frena progresivo con amplia holgura lejos del borde.',
   },
   {
     id: 'frenado_preventivo',
@@ -829,31 +829,84 @@ export function FloatingSimHud({
                                   </div>
                                 </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedSocavonId(soc.id);
-                                    if (isRunningHere && onStopBusScenario) {
-                                      onStopBusScenario();
-                                    } else {
-                                      onStartBusScenario(selectedBusMode, soc.id);
-                                    }
-                                  }}
-                                  className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
-                                    isRunningHere
-                                      ? 'bg-rose-600 text-white border-rose-400/60'
-                                      : isSuenoBolivar
-                                        ? 'bg-rose-600/80 text-white border-rose-400/50 hover:bg-rose-600'
+                                {isSuenoBolivar ? (
+                                  <div className="shrink-0 flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedSocavonId(soc.id);
+                                        if (isRunningHere && selectedBusMode === 'colapso_bus' && onStopBusScenario) {
+                                          onStopBusScenario();
+                                        } else {
+                                          onSelectBusMode('colapso_bus');
+                                          onStartBusScenario('colapso_bus', soc.id);
+                                        }
+                                      }}
+                                      title="Escenario 1: Colapso al paso de Flota Imbabura"
+                                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[9.5px] font-semibold border transition-colors cursor-pointer ${
+                                        isRunningHere && selectedBusMode === 'colapso_bus'
+                                          ? 'bg-rose-600 text-white border-rose-300'
+                                          : 'bg-rose-600/80 text-white border-rose-400/50 hover:bg-rose-600'
+                                      }`}
+                                    >
+                                      {isRunningHere && selectedBusMode === 'colapso_bus' ? (
+                                        <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                                      ) : (
+                                        <Play className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                                      )}
+                                      <span>Colapso</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedSocavonId(soc.id);
+                                        if (isRunningHere && selectedBusMode === 'alerta_1km' && onStopBusScenario) {
+                                          onStopBusScenario();
+                                        } else {
+                                          onSelectBusMode('alerta_1km');
+                                          onStartBusScenario('alerta_1km', soc.id);
+                                        }
+                                      }}
+                                      title="Escenario 2: Socavón ya abierto + alerta temprana con frenado progresivo y holgura"
+                                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[9.5px] font-semibold border transition-colors cursor-pointer ${
+                                        isRunningHere && selectedBusMode === 'alerta_1km'
+                                          ? 'bg-emerald-500 text-slate-950 border-emerald-200'
+                                          : 'bg-emerald-600/80 text-white border-emerald-400/50 hover:bg-emerald-500'
+                                      }`}
+                                    >
+                                      {isRunningHere && selectedBusMode === 'alerta_1km' ? (
+                                        <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                                      ) : (
+                                        <ShieldCheck className="w-2.5 h-2.5" aria-hidden="true" />
+                                      )}
+                                      <span>Alerta</span>
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedSocavonId(soc.id);
+                                      if (isRunningHere && onStopBusScenario) {
+                                        onStopBusScenario();
+                                      } else {
+                                        onStartBusScenario(selectedBusMode, soc.id);
+                                      }
+                                    }}
+                                    className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                      isRunningHere
+                                        ? 'bg-rose-600 text-white border-rose-400/60'
                                         : 'bg-white/14 text-white border-white/18 hover:bg-white/24'
-                                  }`}
-                                >
-                                  {isRunningHere ? (
-                                    <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
-                                  ) : (
-                                    <Play className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
-                                  )}
-                                  <span>{isRunningHere ? 'Parar' : 'Simular'}</span>
-                                </button>
+                                    }`}
+                                  >
+                                    {isRunningHere ? (
+                                      <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                                    ) : (
+                                      <Play className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                                    )}
+                                    <span>{isRunningHere ? 'Parar' : 'Simular'}</span>
+                                  </button>
+                                )}
                               </div>
                             );
                           })}

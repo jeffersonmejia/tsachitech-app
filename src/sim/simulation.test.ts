@@ -1271,6 +1271,24 @@ test('All 3 bus-vs-socavón scenarios (millimeter rear-axle collapse, 1 km early
   assert.equal(kStop.speedKmh, 0);
   assert.ok(kStop.distanceToHoleM >= 40, `Expected wide safe buffer >= 40 m, got ${kStop.distanceToHoleM} m`);
 
+  // 2B. Escenario 2 en Redondel Sueño de Bolívar: socavón ya abierto + frenado progresivo (no inmediato) con amplia holgura
+  const sbReact = evaluateBusSocavonScenario(1.5, 'alerta_1km', 'socavon_sueno_bolivar');
+  assert.equal(sbReact.holeFormation01, 1);
+  assert.equal(sbReact.hideBarricades, false);
+  assert.equal(sbReact.phase, 'alert_braking');
+  assert.ok(
+    sbReact.speedKmh >= 40,
+    `Bus must decelerate progressively rather than stopping instantaneously at t=1.5s, got ${sbReact.speedKmh} km/h`,
+  );
+
+  const sbStop = evaluateBusSocavonScenario(6.2, 'alerta_1km', 'socavon_sueno_bolivar');
+  assert.equal(sbStop.phase, 'stopped_safe');
+  assert.equal(sbStop.speedKmh, 0);
+  assert.ok(
+    sbStop.corridorFrac <= 0.46 && sbStop.distanceToHoleM >= 50,
+    `Bus must stop far from giant Bolívar sinkhole with wide clearance, got frac=${sbStop.corridorFrac}, dist=${sbStop.distanceToHoleM} m`,
+  );
+
   // 3. Escenario 3: frenado_preventivo — early warning at 350 m (not dangerously close!) -> safe stop at 18.5 m
   const pPre = evaluateBusSocavonScenario(BUS_SCENARIO_TARGET.alertTriggerSec - 0.15, 'frenado_preventivo');
   assert.equal(pPre.phase, 'approaching');

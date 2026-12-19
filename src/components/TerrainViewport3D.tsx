@@ -4338,8 +4338,8 @@ export function TerrainViewport3D({
         const isSuenoBus = busScen.socavonId === 'socavon_sueno_bolivar';
         const coachScale = VEHICLE_SCALE * (isSuenoBus ? 1.48 : 1.16);
         scenarioBusRig.group.scale.setScalar(coachScale);
-        // Scale drop proportionally to the larger interprovincial 3-axle coach wheelbase & deeper Sueño de Bolívar crater
-        const dropScale = isSuenoBus ? 1.88 : 1.24;
+        // Plunge Flota Imbabura deep down the sloped bank right to the flowing water stream inside the giant Bolívar chasm
+        const dropScale = isSuenoBus ? 3.45 : 1.24;
         scenarioBusRig.group.position.set(
           busW.x,
           busRoadY + busScen.busDropY * dropScale,
@@ -4387,8 +4387,8 @@ export function TerrainViewport3D({
         const totalGap = Math.hypot(remDx, remDz);
         const dirUnitX = totalGap > 1e-4 ? remDx / totalGap : 0;
         const dirUnitZ = totalGap > 1e-4 ? remDz / totalGap : -1;
-        const bumperOffset = isSuenoBus ? 0.66 : 0.48;
-        const holeLipMargin = isSuenoBus ? 1.12 : 0.66;
+        const bumperOffset = isSuenoBus ? 0.68 : 0.48;
+        const holeLipMargin = isSuenoBus ? 1.92 : 0.66;
         const remLen = Math.max(0.04, totalGap - bumperOffset - holeLipMargin);
         aheadRibbonMesh.visible =
           busScen.mode !== 'colapso_bus' && totalGap > bumperOffset + holeLipMargin + 0.03;
@@ -4412,7 +4412,7 @@ export function TerrainViewport3D({
         // Pulsing danger halo framing OUTSIDE the open hollow sinkhole rim (appears only once hole exists!)
         const holeGroundY = sampleRoadSurfaceY(holeW.x, holeW.z) + 0.024;
         dangerRingMesh.visible = busScen.holeFormation01 > 0.05;
-        const ringBaseScale = isSuenoBus ? 2.05 : 1.06;
+        const ringBaseScale = isSuenoBus ? 3.25 : 1.06;
         const ringPulse =
           ringBaseScale *
           Math.max(0.2, busScen.holeFormation01) *
@@ -4448,8 +4448,8 @@ export function TerrainViewport3D({
           busScen.mode === 'colapso_bus' && splashElapsed >= 0 && splashElapsed <= 1.65;
         waterSplashGroup.visible = showSplash;
         if (showSplash) {
-          const splashWaterY = holeGroundY - (isSuenoBus ? 0.56 : 0.42);
-          const splashSpread = isSuenoBus ? 1.45 : 0.92;
+          const splashWaterY = holeGroundY - (isSuenoBus ? 1.48 : 0.48);
+          const splashSpread = isSuenoBus ? 2.05 : 0.92;
           waterSplashGroup.position.set(
             holeW.x + ux * 0.08,
             splashWaterY,
@@ -5130,7 +5130,7 @@ export function TerrainViewport3D({
           for (const soc of curState.socavones) {
             if (repairedSet.has(soc.id)) continue;
             const anchor = realisticSocavones.getAnchorWorld(soc.id);
-            const detectR = soc.id === 'socavon_sueno_bolivar' ? 2.8 : 1.55;
+            const detectR = soc.id === 'socavon_sueno_bolivar' ? 3.9 : 1.55;
             if (anchor && Math.hypot(hitPt.x - anchor.x, hitPt.z - anchor.z) <= detectR) {
               if (onSelectSocavonPointRef.current) {
                 onSelectSocavonPointRef.current(soc);

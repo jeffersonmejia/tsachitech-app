@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   AlertTriangle,
   Bell,
+  BellRing,
   Check,
   CheckCheck,
   ChevronRight,
+  CloudRain,
   Copy,
   Download,
+  Droplets,
   ExternalLink,
   Home,
   MapPin,
@@ -17,13 +20,19 @@ import {
   Phone,
   QrCode,
   Radio,
+  RefreshCw,
+  Send,
   Share,
+  ShieldAlert,
   ShieldCheck,
   Siren,
   Smartphone,
   Sun,
+  Volume2,
+  VolumeX,
   Waves,
   WifiOff,
+  Wind,
   X,
 } from 'lucide-react';
 import {
@@ -32,7 +41,12 @@ import {
   type ShelterPoint,
   type WeatherDayForecast,
 } from '../data/santoDomingoData';
-import type { computeHydrologySummary } from '../sim/inamhi';
+import { classifyInamhiLitoral, type computeHydrologySummary } from '../sim/inamhi';
+import {
+  ZARACAY_SOCAVONES,
+  detectSocavonDangerAtPoint,
+  type SocavonRecord,
+} from '../data/socavonesAndMaterials';
 import {
   MOBILE_ALERT_LEVELS,
   VIRTUAL_ZARACAY_POINTS,
@@ -48,8 +62,57 @@ import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 type PwaTab = 'inicio' | 'mapa' | 'alertas' | 'ajustes';
 type QrTarget = 'pwa' | 'web';
 
-const PUBLIC_SHARED_APP_URL = 'https://ais-pre-yopm7joq3l3wsvxidh6s4g-943605565741.us-east1.run.app';
-const PUBLIC_URL_STORAGE_KEY = 'zaracay_public_share_url_v7';
+const PUBLIC_SHARED_APP_URL = 'https://tsachitech-app.vercel.app';
+const PUBLIC_URL_STORAGE_KEY = 'zaracay_public_share_url_v8';
+
+function playAlertTone(urgent: boolean): void {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(urgent ? [300, 120, 300, 120, 450] : [180, 90, 180]);
+    }
+    const AudioCtx =
+      window.AudioContext ||
+      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const pulses = urgent ? [880, 660, 920] : [640, 780];
+    pulses.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = urgent ? 'sawtooth' : 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.22);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.22);
+      gain.gain.exponentialRampToValueAtTime(urgent ? 0.14 : 0.08, now + idx * 0.22 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.22 + 0.19);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.22);
+      osc.stop(now + idx * 0.22 + 0.2);
+    });
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 900);
+  } catch {
+    // Ignore autoplay/audio restrictions
+  }
+}
+
+function sendNativeNotification(title: string, body: string, tag: string): boolean {
+  try {
+    if (typeof window === 'undefined' || !('Notification' in window)) return false;
+    if (Notification.permission !== 'granted') return false;
+    new Notification(title, {
+      body,
+      tag,
+      icon: '/pwa-192x192.png',
+      badge: '/pwa-192x192.png',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function isPrivateDevHost(url: string): boolean {
   return /ais-dev-|localhost|127\.0\.0\.1/i.test(url);
@@ -79,6 +142,9 @@ interface AndroidApkMaterial3ModalProps {
   liveWeather: LiveCurrentWeather | null;
   weatherDays: WeatherDayForecast[];
   weatherSource: string;
+  weatherUpdatedAt?: string | null;
+  isRefreshingWeather?: boolean;
+  onRefreshWeather?: () => void;
   hydrology: ReturnType<typeof computeHydrologySummary>;
   demoTab?: PwaTab | null;
   demoSeverity?: MobileAlertSeverity | null;
@@ -94,6 +160,10 @@ export function AndroidApkMaterial3Modal({
   onClose,
   liveWeather,
   weatherDays,
+  weatherSource,
+  weatherUpdatedAt = null,
+  isRefreshingWeather = false,
+  onRefreshWeather,
   hydrology,
   demoTab = null,
   demoSeverity = null,
@@ -163,6 +233,19 @@ export function AndroidApkMaterial3Modal({
   const [qrDataUrlPwa, setQrDataUrlPwa] = useState<string>('');
   const [qrDataUrlWeb, setQrDataUrlWeb] = useState<string>('');
   const [copiedQr, setCopiedQr] = useState<QrTarget | null>(null);
+  const [soundAlertsEnabled, setSoundAlertsEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('zaracay_pwa_sound_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [notifPermission, setNotifPermission] = useState<string>(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return Notification.permission;
+  });
+  const lastAlertKeyRef = useRef<string>('');
 
   const { canInstallNative, isInstalled, isIOS, installApp } = usePWAInstall();
   const isOnline = useOnlineStatus();
@@ -189,8 +272,97 @@ export function AndroidApkMaterial3Modal({
   );
   const todayForecast = weatherDays[0];
 
+  const activeSocavones = useMemo<SocavonRecord[]>(() => {
+    const repairedSet = new Set(repairedSocavonIds);
+    return ZARACAY_SOCAVONES.filter((s) => !repairedSet.has(s.id));
+  }, [repairedSocavonIds]);
+
+  const socavonDanger = useMemo(
+    () =>
+      detectSocavonDangerAtPoint(
+        activePoint.lat,
+        activePoint.lon,
+        ZARACAY_SOCAVONES,
+        [...repairedSocavonIds],
+        90,
+      ),
+    [activePoint.lat, activePoint.lon, repairedSocavonIds],
+  );
+
+  const forecastWithInamhi = useMemo(
+    () =>
+      weatherDays.slice(0, 3).map((d) => ({
+        ...d,
+        inamhi: classifyInamhiLitoral(d.precipitationMm),
+      })),
+    [weatherDays],
+  );
+
+  const upcomingStormDay = useMemo(
+    () =>
+      forecastWithInamhi.find(
+        (d) => d.inamhi.level === 'alto' || d.inamhi.level === 'muy_alto' || d.inamhi.level === 'critico',
+      ) ?? null,
+    [forecastWithInamhi],
+  );
+
   const publicWebUrl = `${normalizePublicBaseUrl(publicBaseUrl)}/`;
-  const publicPwaUrl = `${normalizePublicBaseUrl(publicBaseUrl)}/pwa`;
+  const publicPwaUrl = `${normalizePublicBaseUrl(publicBaseUrl)}/app`;
+
+  const googleMapsDirectionsUrl = activeRoute.shelter
+    ? `https://www.google.com/maps/dir/?api=1&origin=${activePoint.lat.toFixed(6)},${activePoint.lon.toFixed(6)}&destination=${activeRoute.shelter.lat.toFixed(6)},${activeRoute.shelter.lon.toFixed(6)}&travelmode=walking`
+    : `https://www.google.com/maps/search/?api=1&query=${activePoint.lat.toFixed(6)},${activePoint.lon.toFixed(6)}`;
+
+  const whatsappShareUrl = useMemo(() => {
+    const shelterPart = activeRoute.shelter
+      ? `Refugio sugerido: ${activeRoute.shelter.name} (${activeRoute.walkMinutes} min).`
+      : 'Consultando ruta segura.';
+    const socavonPart = socavonDanger.inDanger && socavonDanger.socavon
+      ? ` PELIGRO socavón cercano: ${socavonDanger.socavon.name} (${socavonDanger.distanceM} m).`
+      : '';
+    const msg = `Alerta Zaracay · Nivel ${activeSeverity} (Río Pove +${effectiveRiverRise.toFixed(2)} m). Sector: ${activePoint.name} (${activePoint.lat.toFixed(5)}, ${activePoint.lon.toFixed(5)}). ${shelterPart}${socavonPart} App: ${publicPwaUrl}`;
+    return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  }, [activeRoute, activeSeverity, effectiveRiverRise, activePoint, socavonDanger, publicPwaUrl]);
+
+  // Trigger real audio/vibration/browser notification when escalating to high alert or entering a sinkhole zone
+  useEffect(() => {
+    if (!fullscreenMobile) return;
+    if (socavonDanger.inDanger && socavonDanger.socavon) {
+      const key = `socavon:${socavonDanger.socavon.id}`;
+      if (lastAlertKeyRef.current !== key) {
+        lastAlertKeyRef.current = key;
+        if (soundAlertsEnabled) playAlertTone(true);
+        sendNativeNotification(
+          'PELIGRO: Socavón activo cercano',
+          `${socavonDanger.socavon.name} a ${socavonDanger.distanceM} m. Aléjate de ${socavonDanger.socavon.street}.`,
+          'zaracay-socavon',
+        );
+      }
+      return;
+    }
+    if (activeSeverity === 'ROJA' || activeSeverity === 'NARANJA') {
+      const key = `sev:${activeSeverity}`;
+      if (lastAlertKeyRef.current !== key) {
+        lastAlertKeyRef.current = key;
+        if (soundAlertsEnabled) playAlertTone(true);
+        sendNativeNotification(
+          `Alerta ${activeSeverity} · Río Pove (+${effectiveRiverRise.toFixed(1)} m)`,
+          activeRoute.shelter
+            ? `Evacúa hacia ${activeRoute.shelter.name} (${activeRoute.walkMinutes} min a pie).`
+            : 'Aléjate de la ribera del Río Pove y evita zonas con socavones.',
+          'zaracay-river',
+        );
+      }
+    }
+  }, [
+    fullscreenMobile,
+    activeSeverity,
+    effectiveRiverRise,
+    activeRoute.shelter,
+    activeRoute.walkMinutes,
+    socavonDanger,
+    soundAlertsEnabled,
+  ]);
 
   useEffect(() => {
     if (!open && !fullscreenMobile) return;
@@ -219,17 +391,34 @@ export function AndroidApkMaterial3Modal({
     };
   }, [open, fullscreenMobile, publicPwaUrl, publicWebUrl]);
 
-  // WhatsApp-style alert bubbles (concise, max 3) — declared before early return per Rules of Hooks
+  // Official alert feed (live river, 72h INAMHI forecast, and real sinkhole warnings)
   const chatAlerts = useMemo(() => {
     const timeStr = new Date().toLocaleTimeString('es-EC', {
       hour: '2-digit',
       minute: '2-digit',
     });
-    if (!activeRoute.shelter) {
-      return [{ id: 'blocked', sender: 'Alerta Río Pove', urgent: true, text: 'No hay ruta candidata disponible. Evita los socavones activos y consulta una ruta oficial.', time: timeStr }];
+    const alerts: { id: string; sender: string; urgent: boolean; text: string; time: string }[] = [];
+
+    if (socavonDanger.inDanger && socavonDanger.socavon) {
+      alerts.push({
+        id: 'soc-near',
+        sender: 'ALERTA SOCAVÓN · Proximidad',
+        urgent: true,
+        text: `Estás a ${socavonDanger.distanceM} m de "${socavonDanger.socavon.name}" (${socavonDanger.socavon.depthM} m prof.). Evita circular por ${socavonDanger.socavon.street}.`,
+        time: timeStr,
+      });
     }
-    if (activeSeverity === 'ROJA') {
-      return [
+
+    if (!activeRoute.shelter) {
+      alerts.push({
+        id: 'blocked',
+        sender: 'Alerta Río Pove',
+        urgent: true,
+        text: 'No hay ruta candidata disponible. Evita los socavones activos y consulta una ruta oficial.',
+        time: timeStr,
+      });
+    } else if (activeSeverity === 'ROJA') {
+      alerts.push(
         {
           id: 'r1',
           sender: 'Alerta Río Pove · Oficial',
@@ -244,54 +433,56 @@ export function AndroidApkMaterial3Modal({
           text: 'Puentes sobre el Río Pove cerrados por creciente. No cruces el cauce; mantente en tu misma orilla.',
           time: timeStr,
         },
-      ];
-    }
-    if (activeSeverity === 'NARANJA') {
-      return [
-        {
-          id: 'n1',
-          sender: 'Alerta Río Pove · Oficial',
-          urgent: true,
-          text: `Nivel alto (+${effectiveRiverRise.toFixed(1)} m). Aléjate de la ribera y ten lista tu ruta hacia ${activeRoute.shelter.name}.`,
-          time: timeStr,
-        },
-        {
-          id: 'n2',
-          sender: 'Clima Santo Domingo',
-          urgent: false,
-          text: `Lluvia acumulada ${Math.round(todayForecast?.rainMm ?? 65)} mm. Vigila pasos bajos en Av. Galápagos.`,
-          time: timeStr,
-        },
-      ];
-    }
-    if (activeSeverity === 'AMARILLA') {
-      return [
-        {
-          id: 'a1',
-          sender: 'Monitoreo Río Pove',
-          urgent: false,
-          text: `Caudal en ascenso (+${effectiveRiverRise.toFixed(1)} m). Precaución cerca del sendero ecológico y quebradas.`,
-          time: timeStr,
-        },
-      ];
-    }
-    return [
-      {
+      );
+    } else if (activeSeverity === 'NARANJA') {
+      alerts.push({
+        id: 'n1',
+        sender: 'Alerta Río Pove · Oficial',
+        urgent: true,
+        text: `Nivel alto (+${effectiveRiverRise.toFixed(1)} m). Aléjate de la ribera y ten lista tu ruta hacia ${activeRoute.shelter.name}.`,
+        time: timeStr,
+      });
+    } else if (activeSeverity === 'AMARILLA') {
+      alerts.push({
+        id: 'a1',
+        sender: 'Monitoreo Río Pove',
+        urgent: false,
+        text: `Caudal en ascenso (+${effectiveRiverRise.toFixed(1)} m). Precaución cerca del sendero ecológico y quebradas.`,
+        time: timeStr,
+      });
+    } else {
+      alerts.push({
         id: 'v1',
         sender: 'Monitoreo Río Pove',
         urgent: false,
         text: `Cauce estable (+${effectiveRiverRise.toFixed(1)} m). Refugio asignado: ${activeRoute.shelter.name} (${activeRoute.walkMinutes} min a pie).`,
         time: timeStr,
-      },
-      {
-        id: 'v2',
-        sender: 'Clima Santo Domingo',
-        urgent: false,
-        text: `${liveWeather ? `${Math.round(liveWeather.temperatureC)} °C · ${liveWeather.weatherLabel}` : 'Condiciones normales en Barrio Zaracay.'}`,
+      });
+    }
+
+    if (upcomingStormDay) {
+      alerts.push({
+        id: 'storm-72h',
+        sender: `Pronóstico INAMHI · ${upcomingStormDay.label}`,
+        urgent: upcomingStormDay.inamhi.level === 'muy_alto' || upcomingStormDay.inamhi.level === 'critico',
+        text: `Se prevén ${Math.round(upcomingStormDay.precipitationMm)} mm de lluvia (${upcomingStormDay.probabilityPct}% prob.) — Nivel ${upcomingStormDay.inamhi.label}. ${upcomingStormDay.inamhi.advisory}`,
         time: timeStr,
-      },
-    ];
-  }, [activeSeverity, effectiveRiverRise, activeRoute, todayForecast, liveWeather]);
+      });
+    }
+
+    if (activeSocavones.length > 0) {
+      const critCount = activeSocavones.filter((s) => s.severity === 'critico').length;
+      alerts.push({
+        id: 'soc-summary',
+        sender: 'Vialidad Santo Domingo · EPMAPA/SNGR',
+        urgent: critCount > 0,
+        text: `${activeSocavones.length} socavones activos registrados (${critCount} críticos, incl. Redondel Sueño de Bolívar y accesos al Río Pove). Revisa el listado abajo antes de movilizarte.`,
+        time: timeStr,
+      });
+    }
+
+    return alerts;
+  }, [activeSeverity, effectiveRiverRise, activeRoute, socavonDanger, upcomingStormDay, activeSocavones]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -299,6 +490,67 @@ export function AndroidApkMaterial3Modal({
   };
 
   if (!open && !fullscreenMobile) return null;
+
+  const handleToggleSoundAlerts = () => {
+    const next = !soundAlertsEnabled;
+    setSoundAlertsEnabled(next);
+    try {
+      localStorage.setItem('zaracay_pwa_sound_v1', String(next));
+    } catch {
+      // ignore
+    }
+    if (next) playAlertTone(false);
+    showToast(next ? 'Sonido y vibración de alerta activados.' : 'Sonido de alerta silenciado.');
+  };
+
+  const handleEnableNotifications = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      showToast('Este navegador no soporta notificaciones push; usando sonido y aviso en pantalla.');
+      if (soundAlertsEnabled) playAlertTone(false);
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      if (soundAlertsEnabled) playAlertTone(false);
+      sendNativeNotification(
+        'Alertas activas · Alerta Zaracay',
+        `Monitoreo en vivo activo para ${activePoint.name}. Nivel actual: ${activeSeverity}.`,
+        'zaracay-check',
+      );
+      showToast('Notificaciones activas en este dispositivo.');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      setNotifPermission(perm);
+      if (perm === 'granted') {
+        if (soundAlertsEnabled) playAlertTone(false);
+        sendNativeNotification(
+          'Alertas activadas · Alerta Zaracay',
+          'Recibirás avisos inmediatos por crecida del Río Pove o socavones cercanos.',
+          'zaracay-enabled',
+        );
+        showToast('Notificaciones reales activadas.');
+      } else {
+        showToast('Permiso de notificaciones denegado en el navegador.');
+      }
+    } catch {
+      showToast('No se pudo solicitar permiso de notificaciones.');
+    }
+  };
+
+  const handleTestRealAlert = () => {
+    playAlertTone(true);
+    const title = `ALERTA ${activeSeverity} · Río Pove (+${effectiveRiverRise.toFixed(2)} m)`;
+    const body = activeRoute.shelter
+      ? `Sector ${activePoint.name}: dirígete a ${activeRoute.shelter.name} (${activeRoute.walkMinutes} min).`
+      : `Sector ${activePoint.name}: aléjate de la ribera y zonas con socavones.`;
+    const sent = sendNativeNotification(title, body, 'zaracay-test');
+    showToast(
+      sent
+        ? 'Alerta enviada (notificación + sonido/vibración).'
+        : 'Alerta ejecutada (sonido/vibración). Activa notificaciones para aviso del sistema.',
+    );
+  };
 
   const handleInstallClick = async () => {
     if (isInstalled) {
@@ -460,6 +712,34 @@ export function AndroidApkMaterial3Modal({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {onRefreshWeather && (
+            <button
+              type="button"
+              onClick={onRefreshWeather}
+              aria-label="Actualizar clima en vivo"
+              title="Actualizar clima en vivo"
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                dark ? 'bg-zinc-800 text-slate-200' : 'bg-[#F2F2F7] text-slate-600'
+              }`}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingWeather ? 'animate-spin text-[#00A884]' : ''}`} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleToggleSoundAlerts}
+            aria-label={soundAlertsEnabled ? 'Silenciar alertas' : 'Activar sonido de alertas'}
+            title={soundAlertsEnabled ? 'Sonido de alerta activo' : 'Sonido silenciado'}
+            className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+              soundAlertsEnabled
+                ? 'bg-[#00A884]/15 text-[#00A884]'
+                : dark
+                  ? 'bg-zinc-800 text-slate-400'
+                  : 'bg-[#F2F2F7] text-slate-400'
+            }`}
+          >
+            {soundAlertsEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          </button>
           {!isInstalled && (
             <button
               type="button"
@@ -493,17 +773,39 @@ export function AndroidApkMaterial3Modal({
 
       {/* Main Scrollable Sectioned Viewport */}
       <div className="flex-1 overflow-y-auto px-3.5 py-3.5 space-y-3">
-        {/* TAB 1: INICIO — Clean, 3 focused cards only */}
+        {/* TAB 1: INICIO — Real-time River + INAMHI 72h + Socavones + Actionable Evacuation */}
         {tab === 'inicio' && (
           <>
-            {/* Card 1: Single Crisp River Status Hero */}
+            {/* Proximity Danger Alert Banner when near an active sinkhole */}
+            {socavonDanger.inDanger && socavonDanger.socavon && (
+              <div className="rounded-2xl p-3.5 bg-rose-600 text-white shadow-sm flex items-start gap-2.5">
+                <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 animate-pulse" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-bold uppercase tracking-wide opacity-90">
+                    PELIGRO · Socavón activo a {socavonDanger.distanceM} m
+                  </p>
+                  <p className="text-[13px] font-bold leading-snug">{socavonDanger.socavon.name}</p>
+                  <p className="text-[11.5px] opacity-90 leading-snug mt-0.5">
+                    {socavonDanger.socavon.street} · Prof. {socavonDanger.socavon.depthM} m. Aléjate de la calzada.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Card 1: Live River & Weather Status Hero */}
             <div className={`rounded-2xl p-4 shadow-sm ${statusHeroStyle}`}>
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide bg-white/20 px-2.5 py-0.5 rounded-full">
                   <StatusHeroIcon className="w-3.5 h-3.5" />
                   {levelInfo.label}
                 </span>
-                <span className="text-[12px] font-medium opacity-90">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-black/15 px-2 py-0.5 rounded-full">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      weatherSource === 'live' ? 'bg-emerald-300 animate-pulse' : 'bg-amber-300'
+                    }`}
+                  />
+                  {weatherSource === 'live' ? 'EN VIVO' : 'CACHÉ'} ·{' '}
                   {liveWeather ? `${Math.round(liveWeather.temperatureC)} °C` : '24 °C'}
                 </span>
               </div>
@@ -518,23 +820,93 @@ export function AndroidApkMaterial3Modal({
                 <div className="text-right">
                   <p className="text-[11px] opacity-80">Lluvia 24h</p>
                   <p className="text-[18px] font-bold font-mono-tabular">
-                    {Math.round(todayForecast?.rainMm ?? 18)} mm
+                    {Math.round(todayForecast?.precipitationMm ?? todayForecast?.rainMm ?? 18)} mm
                   </p>
                 </div>
               </div>
 
-              <p className="mt-2.5 text-[12.5px] leading-snug opacity-95">
+              {/* Compact live telemetry row */}
+              <div className="mt-2.5 pt-2.5 border-t border-white/15 grid grid-cols-3 gap-2 text-[11px]">
+                <div className="flex items-center gap-1 opacity-90">
+                  <Droplets className="w-3.5 h-3.5 shrink-0" />
+                  <span>Hum. {liveWeather?.humidityPct ?? 78}%</span>
+                </div>
+                <div className="flex items-center gap-1 opacity-90 justify-center">
+                  <Wind className="w-3.5 h-3.5 shrink-0" />
+                  <span>{Math.round(liveWeather?.windSpeedKmh ?? 8)} km/h</span>
+                </div>
+                <div className="flex items-center gap-1 opacity-90 justify-end">
+                  <CloudRain className="w-3.5 h-3.5 shrink-0" />
+                  <span>Suelo {Math.round(todayForecast?.soilMoisturePct ?? 72)}%</span>
+                </div>
+              </div>
+
+              <p className="mt-2 text-[12px] leading-snug opacity-95">
                 {!activeRoute.shelter
                   ? 'Sin ruta candidata disponible. Consulta una ruta oficial.'
                   : isAlertRed
-                  ? 'Aléjate de la ribera del Río Pove y dirígete a tu refugio en cota alta.'
-                  : activeSeverity === 'AMARILLA'
-                    ? 'Lluvia moderada en cabecera. Mantente atento a posibles avisos.'
-                    : 'Condiciones estables en Barrio Zaracay. Vías y puentes habilitados.'}
+                    ? 'Aléjate de la ribera del Río Pove y dirígete a tu refugio en cota alta.'
+                    : activeSeverity === 'AMARILLA'
+                      ? 'Lluvia moderada en cabecera. Mantente atento a posibles avisos.'
+                      : liveWeather
+                        ? `${liveWeather.weatherLabel} en Barrio Zaracay.${weatherUpdatedAt ? ` Actualizado ${new Date(weatherUpdatedAt).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })}.` : ''}`
+                        : 'Condiciones estables en Barrio Zaracay. Vías y puentes habilitados.'}
               </p>
             </div>
 
-            {/* Card 2: Closest Safe Shelter Row (iOS grouped list style) */}
+            {/* Card 2: 72h INAMHI Early-Warning Forecast Strip */}
+            {forecastWithInamhi.length > 0 && (
+              <div className={`rounded-2xl p-3.5 ${cardBg}`}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className={`text-[11px] font-semibold uppercase tracking-wide ${mutedText}`}>
+                    Pronóstico INAMHI · 72 horas
+                  </span>
+                  {upcomingStormDay && (
+                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400">
+                      Aviso {upcomingStormDay.label.split(' ')[0]}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {forecastWithInamhi.map((day) => {
+                    const isHigh =
+                      day.inamhi.level === 'alto' ||
+                      day.inamhi.level === 'muy_alto' ||
+                      day.inamhi.level === 'critico';
+                    return (
+                      <div
+                        key={day.date}
+                        className={`rounded-xl p-2 text-center border ${
+                          isHigh
+                            ? dark
+                              ? 'bg-orange-950/40 border-orange-500/40'
+                              : 'bg-orange-50 border-orange-200'
+                            : dark
+                              ? 'bg-[#182229] border-[#222E35]'
+                              : 'bg-[#F8FAFC] border-slate-200/70'
+                        }`}
+                      >
+                        <p className={`text-[10.5px] font-semibold truncate ${mutedText}`}>
+                          {day.label.split(' ')[0]}
+                        </p>
+                        <p className="text-[15px] font-extrabold font-mono-tabular mt-0.5">
+                          {Math.round(day.precipitationMm)} mm
+                        </p>
+                        <p
+                          className={`text-[10px] font-bold mt-0.5 truncate ${
+                            isHigh ? 'text-orange-600 dark:text-orange-400' : 'text-[#00A884]'
+                          }`}
+                        >
+                          {day.inamhi.label.replace(' INAMHI', '')}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Card 3: Closest Safe Shelter + Google Maps + WhatsApp + Emergency Numbers */}
             <div className={`rounded-2xl overflow-hidden ${cardBg}`}>
               <button
                 type="button"
@@ -546,24 +918,62 @@ export function AndroidApkMaterial3Modal({
                     <Navigation className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <p className={`text-[11px] font-medium ${mutedText}`}>Refugio candidato</p>
+                    <p className={`text-[11px] font-medium ${mutedText}`}>Refugio seguro más cercano</p>
                     <p className="text-[14px] font-semibold truncate">{activeRoute.shelter?.name ?? 'Sin ruta candidata'}</p>
                     <p className={`text-[12px] font-medium ${activeRoute.shelter ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {activeRoute.shelter ? `${activeRoute.walkMinutes} min a pie · ${activeRoute.distanceM} m` : 'Consulta una ruta oficial'}
+                      {activeRoute.shelter ? `${activeRoute.walkMinutes} min a pie · ${activeRoute.distanceM} m · evita socavones` : 'Consulta una ruta oficial'}
                     </p>
                   </div>
                 </div>
                 <ChevronRight className={`w-4 h-4 shrink-0 ${mutedText}`} />
               </button>
 
-              <div className={`border-t ${dividerColor} px-4 py-2.5 flex items-center justify-between`}>
-                <span className={`text-[12px] ${mutedText}`}>Emergencias Ecuador</span>
+              {/* Direct Action Buttons: Google Maps + WhatsApp Alert */}
+              <div className={`border-t ${dividerColor} px-3.5 py-2.5 grid grid-cols-2 gap-2`}>
+                <a
+                  href={googleMapsDirectionsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2 px-2.5 rounded-xl bg-[#00A884] hover:bg-[#059669] text-white text-[11.5px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span>Ruta Google Maps</span>
+                </a>
+                <a
+                  href={whatsappShareUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`py-2 px-2.5 rounded-xl text-[11.5px] font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                    dark
+                      ? 'bg-[#202C33] hover:bg-[#2A3942] text-[#E9EDEF]'
+                      : 'bg-[#F2F2F7] hover:bg-slate-200 text-slate-800'
+                  }`}
+                >
+                  <Send className="w-3.5 h-3.5 shrink-0 text-[#00A884]" />
+                  <span>Enviar WhatsApp</span>
+                </a>
+              </div>
+
+              {/* Emergency Quick-Dial Strip */}
+              <div className={`border-t ${dividerColor} px-3.5 py-2.5 flex items-center justify-between gap-2 text-[11.5px]`}>
                 <a
                   href="tel:911"
-                  className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-rose-600 hover:underline"
+                  className="inline-flex items-center gap-1 font-bold text-rose-600 hover:underline"
                 >
                   <Phone className="w-3.5 h-3.5" />
-                  Llamar ECU-911
+                  ECU-911
+                </a>
+                <a
+                  href="tel:102"
+                  className={`inline-flex items-center gap-1 font-semibold hover:underline ${mutedText}`}
+                >
+                  Bomberos 102
+                </a>
+                <a
+                  href="tel:131"
+                  className={`inline-flex items-center gap-1 font-semibold hover:underline ${mutedText}`}
+                >
+                  Cruz Roja 131
                 </a>
               </div>
             </div>
@@ -720,9 +1130,46 @@ export function AndroidApkMaterial3Modal({
           </>
         )}
 
-        {/* TAB 3: ALERTAS — WhatsApp-style clean chat bubbles + SMS opt-in */}
+        {/* TAB 3: ALERTAS — Real Browser Notifications + Sound/Vibration + Live Feed + Active Sinkholes */}
         {tab === 'alertas' && (
           <>
+            {/* Real Alert Controls Card */}
+            <div className={`rounded-2xl p-3.5 space-y-2.5 ${cardBg}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <BellRing className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span className="text-[13px] font-bold truncate">Sistema de Alerta Real</span>
+                </div>
+                <span
+                  className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                    notifPermission === 'granted'
+                      ? 'bg-emerald-500/15 text-emerald-600'
+                      : 'bg-amber-500/15 text-amber-600'
+                  }`}
+                >
+                  {notifPermission === 'granted' ? 'Push activo' : 'Sin permiso push'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleEnableNotifications}
+                  className="py-2 px-2.5 rounded-xl bg-[#00A884] hover:bg-[#059669] text-white text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  <span>{notifPermission === 'granted' ? 'Verificar push' : 'Activar avisos'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTestRealAlert}
+                  className="py-2 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Siren className="w-3.5 h-3.5" />
+                  <span>Probar alerta</span>
+                </button>
+              </div>
+            </div>
+
             <div
               className={`rounded-2xl p-3 space-y-2.5 ${
                 dark ? 'bg-[#0B141A] border border-[#222E35]' : 'bg-[#EFEAE2] border border-black/5'
@@ -741,7 +1188,7 @@ export function AndroidApkMaterial3Modal({
               {chatAlerts.map((msg) => (
                 <div
                   key={msg.id}
-                  className={`max-w-[92%] rounded-2xl rounded-tl-sm px-3.5 py-2.5 shadow-xs ${
+                  className={`max-w-[94%] rounded-2xl rounded-tl-sm px-3.5 py-2.5 shadow-xs ${
                     msg.urgent
                       ? dark
                         ? 'bg-[#3B1518] border border-rose-500/40 text-rose-50'
@@ -758,13 +1205,66 @@ export function AndroidApkMaterial3Modal({
                   >
                     {msg.sender}
                   </p>
-                  <p className="text-[13px] leading-snug">{msg.text}</p>
+                  <p className="text-[12.5px] leading-snug">{msg.text}</p>
                   <div className="mt-1 flex items-center justify-end gap-1 opacity-60 text-[10px]">
                     <span>{msg.time}</span>
                     <CheckCheck className="w-3.5 h-3.5 text-[#53BDEB]" />
                   </div>
                 </div>
               ))}
+            </div>
+
+            {/* Active Sinkholes & Road Hazards List (Real Santo Domingo data) */}
+            <div className={`rounded-2xl p-3.5 space-y-2.5 ${cardBg}`}>
+              <div className="flex items-center justify-between">
+                <span className="text-[13px] font-bold flex items-center gap-1.5">
+                  <ShieldAlert className="w-4 h-4 text-rose-600" />
+                  Socavones activos ({activeSocavones.length})
+                </span>
+                <span className={`text-[10.5px] font-medium ${mutedText}`}>Evitar tránsito</span>
+              </div>
+              <div className="space-y-2">
+                {activeSocavones.slice(0, 5).map((soc) => {
+                  const sevBadge =
+                    soc.severity === 'critico'
+                      ? 'bg-rose-600 text-white'
+                      : soc.severity === 'alto'
+                        ? 'bg-orange-500 text-white'
+                        : 'bg-amber-500 text-white';
+                  return (
+                    <div
+                      key={soc.id}
+                      className={`rounded-xl p-2.5 border ${
+                        dark ? 'bg-[#182229] border-[#222E35]' : 'bg-[#F8FAFC] border-slate-200/80'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[12.5px] font-bold leading-tight">{soc.name}</p>
+                          <p className={`text-[11px] mt-0.5 ${mutedText}`}>{soc.street}</p>
+                        </div>
+                        <span className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold uppercase shrink-0 ${sevBadge}`}>
+                          {soc.severity}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex items-center justify-between text-[11px]">
+                        <span className={mutedText}>
+                          Prof. {soc.depthM} m · Diám. {soc.diameterM} m
+                        </span>
+                        <a
+                          href={`https://www.google.com/maps/search/?api=1&query=${soc.lat},${soc.lon}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold text-[#00A884] hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>Ver punto</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Clean SMS Alerts Grouped Card */}

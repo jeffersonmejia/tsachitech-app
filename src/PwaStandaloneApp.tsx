@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CACHED_WEATHER_FORECAST,
   type LiveCurrentWeather,
@@ -16,9 +16,11 @@ type WeatherDayWithInamhi = WeatherDayForecast & {
   inamhi: ReturnType<typeof classifyInamhiLitoral>;
 };
 
+const WEATHER_POLL_INTERVAL_MS = 5 * 60 * 1000;
+
 /**
- * Lightweight standalone PWA entry point (?app=pwa, /pwa, #pwa, or installed standalone).
- * Never imports or mounts Three.js / WebGL / Google Maps — renders ONLY the iOS/WhatsApp PWA.
+ * Lightweight standalone mobile app entry point (/app, /telefono, /pwa, /apk, /mobile).
+ * Never imports or mounts Three.js / WebGL / Google Maps — renders ONLY the mobile alert app.
  */
 export default function PwaStandaloneApp() {
   const [weatherDays, setWeatherDays] = useState<WeatherDayWithInamhi[]>(() =>
@@ -29,40 +31,51 @@ export default function PwaStandaloneApp() {
   );
   const [liveWeather, setLiveWeather] = useState<LiveCurrentWeather | null>(null);
   const [weatherSource, setWeatherSource] = useState<'live' | 'cache'>('cache');
+  const [weatherUpdatedAt, setWeatherUpdatedAt] = useState<string | null>(null);
+  const [isRefreshingWeather, setIsRefreshingWeather] = useState(false);
   const [conditions, setConditions] = useState(SCENARIO_PRESETS.normal.conditions);
 
-  useEffect(() => {
-    let active = true;
-    fetch('/api/weather')
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Weather fetch failed'))))
-      .then(
-        (data: {
-          source?: 'live' | 'cache';
-          current?: LiveCurrentWeather;
-          days?: WeatherDayWithInamhi[];
-        }) => {
-          if (!active || !data.days || data.days.length === 0) return;
-          setWeatherDays(data.days);
-          setWeatherSource(data.source ?? 'cache');
-          if (data.current) setLiveWeather(data.current);
-          const today = data.days[0];
-          const liveRainMmHr = data.current?.precipitationMmHr ?? 0;
-          const effectiveRain24h =
-            liveRainMmHr >= 0.2
-              ? Math.max(today.precipitationMm, Math.min(85, 16 + liveRainMmHr * 6))
-              : today.precipitationMm;
-          setConditions(
-            buildConditionsFromWeatherDay(effectiveRain24h, today.soilMoisturePct, 12, 14),
-          );
-        },
-      )
-      .catch(() => {
-        // Offline / cache fallback already initialized
-      });
-    return () => {
-      active = false;
-    };
+  const fetchLiveWeather = useCallback(async () => {
+    setIsRefreshingWeather(true);
+    try {
+      const res = await fetch('/api/weather', { cache: 'no-store' });
+      if (!res.ok) throw new Error('Weather fetch failed');
+      const data = (await res.json()) as {
+        source?: 'live' | 'cache';
+        current?: LiveCurrentWeather;
+        days?: WeatherDayWithInamhi[];
+        updatedAt?: string;
+      };
+      if (!data.days || data.days.length === 0) return;
+      setWeatherDays(data.days);
+      setWeatherSource(data.source ?? 'cache');
+      setWeatherUpdatedAt(data.updatedAt ?? new Date().toISOString());
+      if (data.current) setLiveWeather(data.current);
+      const today = data.days[0];
+      const liveRainMmHr = data.current?.precipitationMmHr ?? 0;
+      const effectiveRain24h =
+        liveRainMmHr >= 0.2
+          ? Math.max(today.precipitationMm, Math.min(85, 16 + liveRainMmHr * 6))
+          : today.precipitationMm;
+      setConditions(
+        buildConditionsFromWeatherDay(effectiveRain24h, today.soilMoisturePct, 12, 14),
+      );
+    } catch {
+      // Offline / cache fallback already initialized
+    } finally {
+      setIsRefreshingWeather(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void fetchLiveWeather();
+    const timer = window.setInterval(() => {
+      void fetchLiveWeather();
+    }, WEATHER_POLL_INTERVAL_MS);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [fetchLiveWeather]);
 
   const hydrology = useMemo(() => computeHydrologySummary(conditions), [conditions]);
 
@@ -76,6 +89,9 @@ export default function PwaStandaloneApp() {
           liveWeather={liveWeather}
           weatherDays={weatherDays}
           weatherSource={weatherSource}
+          weatherUpdatedAt={weatherUpdatedAt}
+          isRefreshingWeather={isRefreshingWeather}
+          onRefreshWeather={fetchLiveWeather}
           hydrology={hydrology}
         />
       </div>

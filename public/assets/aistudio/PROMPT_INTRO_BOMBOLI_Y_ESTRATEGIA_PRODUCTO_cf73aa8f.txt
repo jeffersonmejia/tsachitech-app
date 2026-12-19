@@ -1,0 +1,93 @@
+================================================================================
+PROMPT PARA GOOGLE AI STUDIO — INTRO CERRO BOMBOLÍ -> BARRIO ZARACAY
++ ESTRATEGIA DE PRODUCTO Y COMPRADOR IDEAL (ESTÁNDAR SILICON VALLEY)
+================================================================================
+
+--------------------------------------------------------------------------------
+PARTE 1: COPIA Y PEGA ESTE PROMPT EN GOOGLE AI STUDIO
+(Adjunta las fotos de la carpeta 'fotos_cerro_bomboli/' junto con este texto)
+--------------------------------------------------------------------------------
+
+Necesito implementar la secuencia de inicio (Intro / Hero Onboarding) de mi producto Digital Twin operativo para gestión y acción ante inundaciones del Fenómeno del Niño en Santo Domingo de los Tsáchilas, Ecuador.
+
+REGLAS ESTRICTAS DE PRODUCTO (ESTILO SILICON VALLEY):
+- CERO menciones a "IA", "Inteligencia Artificial", "potenciado por AI" ni tecnicismos vacíos. Debe sentirse como un producto operativo real (nivel Palantir / One Concern / Floodbase / Stripe).
+- La vista del Cerro Bombolí aparece ÚNICAMENTE al iniciar la aplicación (una sola vez por sesión). Una vez que la cámara vuela hacia Barrio Zaracay, la pantalla de inicio desaparece por completo y el usuario queda operando el gemelo digital sin estorbos.
+
+1. ESCENA DE INICIO — MIRADOR CERRO BOMBOLÍ (-0.24672, -79.19203 | 620 msnm):
+- Usa las fotos adjuntas del Cerro Bombolí como referencia de encuadre, atmósfera y relieve.
+- Ubica la cámara inicial sobre la cumbre del Cerro Bombolí (-0.24672, -79.19203, cota 620 msnm) mirando hacia el Este-Sureste (azimut 106°), de modo que en primer plano se insinúe la ladera verde del cerro y al fondo se despliegue la vista panorámica completa de toda la ciudad de Santo Domingo (con neblina ligera tropical en el horizonte de los Andes occidentales y luz limpia de mañana).
+- Sobre esta vista panorámica (sin tapar la ciudad, con tipografía limpia tipo Inter/SF Pro, glassmorphism muy sutil en la esquina inferior izquierda o centro-izquierda), muestra SOLO este mensaje breve con identidad de la tierrita y enfoque 100% de producto:
+
+  Etiqueta superior discreta (pill):
+  "SANTO DOMINGO · 620 MSNM · MONITOREO ACTIVO"
+
+  Titular principal (grande, limpio, máximo 2 líneas):
+  "Desde el Bombolí se ve toda la tierra colorada."
+
+  Subtítulo (directo al dolor, sin humo):
+  "Ante El Niño, muchos pronostican. Pocos actúan a tiempo."
+
+  Botón único de acción (CTA principal, alto contraste):
+  "Entrar a Barrio Zaracay →"
+
+2. TRANSICIÓN DE CÁMARA (FLY-OVER CINEMÁTICO — 3.2 SEGUNDOS):
+- Al hacer clic en "Entrar a Barrio Zaracay →" (usa la imagen '00_trayectoria_vuelo_bomboli_a_zaracay.jpg' como guía de ruta):
+  - Oculta suavemente el texto de inicio (fade-out 0.4s).
+  - Ejecuta un vuelo de cámara suave (easing cúbico easeInOutCubic, 3.2 segundos) descendiendo desde el Cerro Bombolí (-0.24672, -79.19203, altura de cámara alta) a lo largo de ~3.0 km rumbo 106° ESE sobre la mancha urbana de Santo Domingo hasta aterrizar en el ángulo óptimo sobre Barrio Zaracay (-0.25420, -79.16610, cota 550 msnm).
+  - Ángulo final de aterrizaje: vista isométrica/oblicua limpia (pitch ~42°) donde se distingan de inmediato Parque Zaracay, el cauce del Río Pove, las manzanas urbanas reales y la Zona Alta 6 de Noviembre.
+  - Al terminar el vuelo, despliega suavemente el HUD operativo (nivel del Río Pove, lluvia 24h, estado de desborde y rutas seguras) y no vuelvas a mostrar la pantalla del Bombolí salvo que el usuario presione un botón discreto de "Vista General" o recargue la app.
+
+3. CALIDAD VISUAL Y RENDIMIENTO:
+- Mantén 60 FPS durante el vuelo de cámara (evita re-renderizar geometría pesada en cada frame; interpola solo `camera.position` y `controls.target` usando curvas suaves).
+- Asegura que las zonas urbanas entre Bombolí y Zaracay se vean como ciudad real (textura satelital/manzanas), reservando el verde para el Cerro Bombolí, Parque Zaracay y la quebrada del Río Pove.
+
+
+--------------------------------------------------------------------------------
+PARTE 2: QUIÉN ES TU MEJOR COMPRADOR (PLAYBOOK SILICON VALLEY)
+--------------------------------------------------------------------------------
+
+En Silicon Valley, las startups líderes de Digital Twins contra inundaciones
+(como One Concern, Floodbase y Jupiter Intelligence) NO venden "tecnología" ni
+"IA": venden REDUCCIÓN DE PÉRDIDAS Y VELOCIDAD DE RESPUESTA.
+
+1. TU MEJOR COMPRADOR EN EL MUNDO REAL (ESTRATEGIA DUAL B2G + B2B):
+
+   A) COMPRADOR DE MAYOR IMPACTO EN SANTO DOMINGO (B2G - Sector Público):
+      -> GAD Municipal de Santo Domingo + EPMAPA-SD (Agua Potable y Alcantarillado)
+         y el COE Cantonal / Secretaría de Gestión de Riesgos.
+      - Por qué compran: En cada Fenómeno del Niño o invierno fuerte, el desborde
+        del Río Pove genera costos millonarios en remediación, daños viales y
+        crisis política. Hoy reciben alertas genéricas del INAMHI ("lluvia fuerte
+        en la provincia"), pero NO tienen un tablero a nivel de cuadra que diga:
+        "En 4 horas sube +1.2 m el Río Pove -> cierra Calle Galápagos, limpia
+        sumideros en Zaracay 2 y evacúa 35 viviendas por Ruta Segura 6 de Noviembre".
+      - El problema en Ecuador: Compran lento (procesos SERCOP de 6 a 12 meses).
+
+   B) TU COMPRADOR MÁS RÁPIDO Y RENTABLE (B2B - El secreto de Silicon Valley):
+      -> Aseguradoras (seguros paramétricos/patrimoniales), Bancos/Cooperativas
+         con cartera comercial e hipotecaria en Santo Domingo, y Cadenas
+         Comerciales / Agroindustria (Av. Quito, centros de acopio, retail).
+      - Por qué pagan rápido (30 a 60 días, sin SERCOP): Una sola inundación en
+        bodegas, locales de la zona centro o flotas cuesta decenas o cientos de
+        miles de dólares. Compran suscripción anual SaaS para proteger activos,
+        desviar logística y activar seguros paramétricos sin esperar peritajes.
+
+   C) MODELO GANADOR PARA EL JURADO DEL HACKATHON ("Land & Expand"):
+      - Fase 1 (Mes 1-3): Piloto patrocinado por Cámara de Comercio / Aseguradoras
+        en el polígono Zaracay–Av. Quito (ingresos rápidos).
+      - Fase 2 (Mes 4-12): Licencia municipal SaaS con GAD Santo Domingo y
+        EPMAPA-SD, escalable a las demás quebradas de la ciudad y luego a toda la
+        Costa ecuatoriana (Chone, Milagro, Babahoyo, Esmeraldas).
+
+2. PITCH DE 30 SEGUNDOS PARA TU DEMO (SIN PALABRAS DE HUMO):
+   [Abres la app en la vista del Cerro Bombolí]
+   "Desde el Bombolí vemos toda nuestra tierra colorada. Cada vez que llega El
+   Niño, todos tienen el pronóstico del clima, pero nadie tiene el plan de acción
+   calle por calle. Muchos previenen; pocos actúan."
+   [Haces clic en 'Entrar a Barrio Zaracay ->' y la cámara vuela en vivo]
+   "En 3 segundos bajamos al punto crítico: Barrio Zaracay y el Río Pove. Con
+   relieve real y datos de lluvia, el municipio, EPMAPA y los comercios ven qué
+   cuadra se inunda primero y qué ruta de evacuación queda libre horas antes de
+   que el agua entre a las casas. No vendemos mapas bonitos: vendemos horas de
+   ventaja para salvar infraestructura y vidas."

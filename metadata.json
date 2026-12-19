@@ -1,0 +1,6 @@
+{
+  "name": "Gemelo Digital del Barrio · Río Pove",
+  "description": "Simulador 3D de inundaciones y planes de evacuación con IA acoplado a umbrales INAMHI y pronóstico climático para el corredor crítico del Río Pove en Santo Domingo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

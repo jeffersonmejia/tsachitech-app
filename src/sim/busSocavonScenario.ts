@@ -88,9 +88,9 @@ export const SOCAVON_SCENARIO_CORRIDORS: Record<string, SocavonScenarioCorridor>
     holeLon: -79.19665,
     worldStart: [-55.6, 0.696, 1.52],
     worldHole: [-65.65, 0.696, -0.73],
-    // Camera angled from SE over open avenue framing the giant chasm, pouring pipes, Flota Imbabura & Redondel Sueño de Bolívar
-    camApproachOffset: [4.8, 4.2, 6.6],
-    camCloseOffset: [3.4, 3.1, 4.9],
+    // Elevated rear-superior offset strictly over the open Av. Abraham Calazacón roadway (zero house/roof occlusion)
+    camApproachOffset: [5.4, 4.7, 1.5],
+    camCloseOffset: [4.5, 4.1, 1.2],
   },
   socavon_29_de_mayo: {
     socavonId: 'socavon_29_de_mayo',

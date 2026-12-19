@@ -4499,27 +4499,59 @@ export function TerrainViewport3D({
           tourRunning = false;
           const isSettled =
             busScen.phase === 'fallen_in_hole' || busScen.phase === 'stopped_safe';
+          const isCollapse = busScen.mode === 'colapso_bus';
           const isClosePhase =
             busScen.phase === 'alert_braking' ||
             busScen.phase === 'stopped_safe' ||
             busScen.phase === 'collapsing' ||
             busScen.phase === 'fallen_in_hole';
-          const focusMix =
-            busScen.phase === 'collapsing' || busScen.phase === 'fallen_in_hole'
-              ? 0.78
-              : busScen.phase === 'stopped_safe'
-                ? 0.60
-                : busScen.phase === 'alert_braking'
-                  ? 0.52
-                  : 0.40;
+
+          // Rear-superior chase angle strictly aligned behind & above the bus over the open roadway
+          // so flanking houses and rooftops NEVER occlude the bus or sinkhole in either simulation!
+          const focusMix = isCollapse
+            ? busScen.phase === 'collapsing' || busScen.phase === 'fallen_in_hole'
+              ? 0.82
+              : 0.45
+            : busScen.phase === 'stopped_safe'
+              ? 0.56
+              : busScen.phase === 'alert_braking'
+                ? 0.52
+                : 0.42;
+
           const targetX = busW.x + (holeW.x - busW.x) * focusMix;
           const targetZ = busW.z + (holeW.z - busW.z) * focusMix;
-          const targetY = (hasWorldCorridor ? holeW.y : sampleGroundYAtWorld(targetX, targetZ)) + 0.16;
+          const roadRefY = hasWorldCorridor ? holeW.y : sampleGroundYAtWorld(busW.x, busW.z);
+          const targetY =
+            (hasWorldCorridor ? holeW.y : sampleGroundYAtWorld(targetX, targetZ)) +
+            (isSuenoBus ? 0.12 : 0.14);
 
-          const [ox, oy, oz] = isClosePhase ? busScen.camCloseOffset : busScen.camApproachOffset;
-          const desiredCamX = targetX + ox;
-          const desiredCamY = targetY + oy;
-          const desiredCamZ = targetZ + oz;
+          // Unit perpendicular strictly small enough to stay over open asphalt (away from roadside houses)
+          const perpX = -uz;
+          const perpZ = ux;
+          const backDist = isSuenoBus
+            ? isCollapse
+              ? isClosePhase
+                ? 5.0
+                : 5.4
+              : isClosePhase
+                ? 4.7
+                : 5.1
+            : isClosePhase
+              ? 2.45
+              : 2.85;
+          const camHeight = isSuenoBus
+            ? isClosePhase
+              ? 4.45
+              : 4.85
+            : isClosePhase
+              ? 3.15
+              : 3.55;
+          const sideDrift = isSuenoBus ? 0.55 : 0.22;
+
+          // Anchor camera directly behind and above the bus position along (-ux, -uz)
+          const desiredCamX = busW.x - ux * backDist + perpX * sideDrift;
+          const desiredCamY = roadRefY + camHeight;
+          const desiredCamZ = busW.z - uz * backDist + perpZ * sideDrift;
 
           const safeCam = sanitizeCameraGoal(
             [desiredCamX, desiredCamY, desiredCamZ],
@@ -4529,7 +4561,7 @@ export function TerrainViewport3D({
             1.75,
             hasWorldCorridor,
           );
-          const lerpFactor = isFreshScenarioStart ? 1.0 : Math.min(1, dt * 3.8);
+          const lerpFactor = isFreshScenarioStart ? 1.0 : Math.min(1, dt * 4.2);
           _busCamDesired.set(safeCam.pos.x, safeCam.pos.y, safeCam.pos.z);
           _busCamTarget.set(safeCam.target.x, safeCam.target.y, safeCam.target.z);
           camera.position.lerp(_busCamDesired, lerpFactor);
@@ -4539,7 +4571,7 @@ export function TerrainViewport3D({
           // Automatically release camera lock once the bus settles so the user can freely orbit 360° around the crater
           if (
             isSettled &&
-            (busScen.elapsedSec > 5.2 ||
+            (busScen.elapsedSec > 5.4 ||
               (camera.position.distanceTo(_busCamDesired) < 0.18 &&
                 controls.target.distanceTo(_busCamTarget) < 0.18))
           ) {
